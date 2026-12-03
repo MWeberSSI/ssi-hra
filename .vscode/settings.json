@@ -1,0 +1,5 @@
+{
+  "rust-analyzer.check.command": "clippy",
+  "slint.preview.style": "material",
+  "files.exclude": { "target": true, "output": true }
+}

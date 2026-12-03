@@ -1,0 +1,460 @@
+// SSI HRA - shared types, theme and small widgets. Created 2026-11-30 (UTC+7).
+// Copyright (c) 2026 System Safety, Inc. - MIT License (see LICENSE).
+
+import { LineEdit, ListView, ScrollView } from "std-widgets.slint";
+
+export global Theme {
+    out property <color> primary: #37474F;
+    out property <color> dark: #263238;
+    out property <color> light: #ECEFF1;
+    out property <color> accent: #D32F2F;
+    out property <color> accent-hover: #C62828;
+    out property <color> bg: #F5F5F5;
+    out property <color> divider: #E0E0E0;
+    out property <color> border: #BDBDBD;
+    out property <color> text: #212121;
+    out property <color> muted: #616161;
+    out property <color> sel: #CFD8DC;
+    out property <color> red: #C62828;
+    out property <color> orange: #E65100;
+    out property <length> fs: 13px;
+}
+
+export struct Cell { text: string, bg: color, fg: color, bold: bool, strike: bool, center: bool, button: bool }
+export struct GRow { cells: [Cell], selected: bool }
+export struct Col { title: string, x: length, w: length, tip: string }
+export struct Choice { value: string, label: string }
+export struct Grid {
+    cols: [Col],
+    rows: [GRow],
+    total-w: length,
+    edit-row: int,
+    edit-col: int,
+    edit-kind: int,     // 0 none, 1 text, 2 combo, 3 editable combo
+    edit-text: string,
+    choices: [Choice],
+    sugg: [string],
+    info: string,
+    scroll-to: int,
+    scroll-seq: int,
+}
+
+export struct TreeRow { level: int, text: string, risk: string, risk-bg: color, risk-fg: color, bold: bool, red: bool, grey: bool,
+                        expanded: bool, has-children: bool, selected: bool, tip: string }
+export struct Kpi { title: string, value: string, sub: string, color: color }
+export struct MCell { s: int, l: int, code: string, bg: color, fg: color, n: int }
+export struct Block { kind: string, a: string, b: string }
+export struct Word { word: string, sugg: string }
+
+/// all calls from the UI to Rust go through this global
+export global Bridge {
+    // grids: id = "hazards", "controls", "flat", "checks", "rc", "hc", "actions", "team", "revs", "lists", "sev", "lik", "classes", "log", "pairs", "spell"
+    callback grid-click(string, int, length, bool);
+    callback grid-dbl(string, int, length);
+    callback grid-commit(string, string);
+    callback grid-edited(string, string);
+    callback grid-cancel(string);
+    callback grid-header(string, int);
+}
+
+export component PButton inherits Rectangle {
+    in property <string> text;
+    in property <bool> enabled: true;
+    in property <bool> secondary: false;
+    in property <string> tip;
+    callback clicked;
+    min-width: max(64px, t.preferred-width + 28px);
+    height: 32px;
+    horizontal-stretch: 0;
+    border-radius: 4px;
+    background: !enabled ? #EF9A9A : secondary ? (ta.has-hover ? Theme.light : white) : (ta.pressed ? #B71C1C : ta.has-hover ? Theme.accent-hover : Theme.accent);
+    border-width: secondary ? 1px : 0px;
+    border-color: Theme.border;
+    t := Text {
+        text: root.text;
+        color: secondary ? Theme.primary : white;
+        font-weight: 600;
+        font-size: Theme.fs;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    ta := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component BarButton inherits Rectangle {
+    in property <string> text;
+    in property <bool> strong: false;
+    callback clicked;
+    min-width: t.preferred-width + 24px;
+    height: 32px;
+    border-radius: 4px;
+    background: strong ? (ta.has-hover ? Theme.accent-hover : Theme.accent) : (ta.has-hover ? #455A64 : transparent);
+    border-width: strong ? 0px : 1px;
+    border-color: #78909C;
+    t := Text { text: root.text; color: white; font-weight: strong ? 700 : 400; font-size: Theme.fs; horizontal-alignment: center; vertical-alignment: center; }
+    ta := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+export component Hint inherits Text {
+    color: Theme.muted;
+    font-size: 12px;
+    wrap: word-wrap;
+}
+
+export component Section inherits Text {
+    color: Theme.primary;
+    font-weight: 600;
+    font-size: 14px;
+}
+
+export component Chip inherits Rectangle {
+    in property <string> text;
+    in property <color> bgc: Theme.light;
+    in property <color> fgc: Theme.primary;
+    height: 24px;
+    min-width: t.preferred-width + 20px;
+    horizontal-stretch: 0;
+    border-radius: 12px;
+    background: bgc;
+    t := Text { text: root.text; color: fgc; font-weight: 600; font-size: 12px; horizontal-alignment: center; vertical-alignment: center; }
+}
+
+export component Card inherits Rectangle {
+    background: white;
+    border-width: 1px;
+    border-color: Theme.divider;
+    border-radius: 8px;
+}
+
+/// line edit with a list of matching existing entries below (autocomplete)
+export component SuggestEdit inherits Rectangle {
+    in-out property <string> text <=> le.text;
+    in property <[string]> all;         // all known values
+    in property <string> placeholder;
+    property <[string]> matches: [];
+    property <bool> open: false;
+    property <bool> pop-hover: false;
+    callback committed(string);
+    callback filter(string, [string]) -> [string];
+    height: 34px;
+    le := LineEdit {
+        width: 100%;
+        height: 34px;
+        placeholder-text: root.placeholder;
+        edited(t) => {
+            root.matches = root.filter(t, root.all);
+            root.open = t != "" && root.matches.length > 0;
+        }
+        accepted(t) => { root.open = false; root.committed(t); }
+        key-pressed(e) => {
+            if e.text == Key.Escape { root.open = false; return accept; }
+            return reject;
+        }
+        changed has-focus => {
+            if !self.has-focus && !root.pop-hover { root.open = false; root.committed(self.text); }
+        }
+    }
+    if open: Rectangle {
+        y: 35px;
+        z: 50;
+        width: root.width;
+        height: min(220px, root.matches.length * 26px + 4px);
+        background: white;
+        border-width: 1px;
+        border-color: Theme.border;
+        drop-shadow-blur: 8px;
+        drop-shadow-color: #00000040;
+        TouchArea { changed has-hover => { root.pop-hover = self.has-hover; } }
+        ListView {
+            for m in root.matches: Rectangle {
+                height: 26px;
+                background: mta.has-hover ? Theme.light : white;
+                Text { x: 8px; width: parent.width - 16px; text: m; vertical-alignment: center; overflow: elide; font-size: Theme.fs; color: Theme.text; }
+                mta := TouchArea {
+                    mouse-cursor: pointer;
+                    changed has-hover => { if self.has-hover { root.pop-hover = true; } }
+                    clicked => { le.text = m; root.open = false; root.committed(m); }
+                }
+            }
+        }
+    }
+}
+
+/// unknown words with clickable corrections
+export component SpellBar inherits HorizontalLayout {
+    in property <[Word]> words;
+    callback fix(string, string);
+    callback add(string);
+    spacing: 6px;
+    visible: words.length > 0;
+    height: words.length > 0 ? 26px : 0px;
+    Text { text: "Spelling?"; color: Theme.orange; font-weight: 600; vertical-alignment: center; font-size: 12px; }
+    for w in words: HorizontalLayout {
+        spacing: 2px;
+        Rectangle {
+            border-radius: 4px; background: #FFF3E0; height: 22px; min-width: wt.preferred-width + 12px;
+            wt := Text { text: w.sugg != "" ? w.word + " → " + w.sugg : w.word; color: Theme.orange; font-size: 12px; vertical-alignment: center; horizontal-alignment: center; }
+            TouchArea { mouse-cursor: pointer; enabled: w.sugg != ""; clicked => { root.fix(w.word, w.sugg); } }
+        }
+        Rectangle {
+            border-radius: 4px; background: #ECEFF1; height: 22px; width: 22px;
+            Text { text: "+"; color: Theme.primary; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
+            TouchArea { mouse-cursor: pointer; clicked => { root.add(w.word); } }
+        }
+    }
+    Rectangle { horizontal-stretch: 1; }
+}
+
+/// editable table bound to a Grid struct; all logic lives in Rust (Bridge callbacks)
+export component DataGrid inherits Rectangle {
+    in property <Grid> g;
+    in property <string> gid;
+    property <length> rh: 27px;
+    property <length> hh: 32px;
+    property <bool> mod-down;
+    property <bool> sugg-hover;
+    property <length> ed-x: g.edit-col >= 0 && g.edit-col < g.cols.length ? g.cols[g.edit-col].x + lv.content-x : 0px;
+    property <length> ed-w: g.edit-col >= 0 && g.edit-col < g.cols.length ? max(g.cols[g.edit-col].w, 140px) : 100px;
+    property <length> ed-y: hh + g.edit-row * rh + lv.content-y;
+    background: white;
+    border-width: 1px;
+    border-color: Theme.divider;
+    border-radius: 6px;
+    clip: true;
+    min-height: 120px;
+
+    changed g => {
+        if g.scroll-to >= 0 {
+            if g.scroll-to * rh < -lv.content-y || (g.scroll-to + 1) * rh > -lv.content-y + lv.visible-height {
+                lv.content-y = -max(0px, min(g.scroll-to * rh - lv.visible-height / 3, g.rows.length * rh - lv.visible-height));
+            }
+        }
+    }
+
+    // header
+    Rectangle {
+        x: 0; y: 0; width: root.width; height: hh;
+        background: Theme.light;
+        clip: true;
+        for c[i] in g.cols: Rectangle {
+            x: c.x + lv.content-x;
+            width: c.w;
+            height: hh;
+            Text {
+                x: 6px; width: parent.width - 10px; text: c.title; vertical-alignment: center; font-weight: 600; color: Theme.primary;
+                overflow: elide; font-size: 12px;
+            }
+            Rectangle { x: parent.width - 1px; width: 1px; height: parent.height; background: Theme.divider; }
+            TouchArea { clicked => { Bridge.grid-header(root.gid, i); } }
+        }
+        Rectangle { y: hh - 1px; height: 1px; background: Theme.divider; }
+    }
+    lv := ListView {
+        x: 0;
+        y: hh;
+        width: root.width;
+        height: root.height - hh - (g.info != "" ? 26px : 0px);
+        content-width: max(g.total-w + 10px, self.visible-width);
+        for r[ri] in g.rows: Rectangle {
+            height: rh;
+            width: max(g.total-w, lv.visible-width);
+            background: r.selected ? Theme.sel : (Math.mod(ri, 2) == 1 ? #FAFAFA : white);
+            for c[ci] in r.cells: Rectangle {
+                x: ci < g.cols.length ? g.cols[ci].x : 0px;
+                width: ci < g.cols.length ? g.cols[ci].w : 0px;
+                height: rh;
+                background: c.bg;
+                if c.button: Rectangle {
+                    x: 4px; y: 4px; width: parent.width - 8px; height: parent.height - 8px; border-radius: 3px;
+                    background: #FFEBEE;
+                    Text { text: c.text; color: Theme.red; font-weight: 700; font-size: 11px; horizontal-alignment: center; vertical-alignment: center; }
+                }
+                if !c.button: Text {
+                    x: 6px; width: parent.width - 10px; height: parent.height;
+                    text: c.text;
+                    color: c.fg;
+                    font-weight: c.bold ? 700 : 400;
+                    font-size: Theme.fs;
+                    vertical-alignment: center;
+                    horizontal-alignment: c.center ? center : left;
+                    overflow: elide;
+                }
+                if c.strike && !c.button: Rectangle { x: 6px; y: parent.height / 2; height: 1px; width: min(parent.width - 10px, 400px); background: c.fg; }
+                Rectangle { x: parent.width - 1px; width: 1px; height: parent.height; background: #EEEEEE; }
+            }
+            Rectangle { y: rh - 1px; height: 1px; width: parent.width; background: #F0F0F0; }
+            TouchArea {
+                pointer-event(e) => {
+                    if e.kind == PointerEventKind.down { root.mod-down = e.modifiers.control || e.modifiers.shift; }
+                }
+                clicked => { Bridge.grid-click(root.gid, ri, self.mouse-x, root.mod-down); }
+                double-clicked => { Bridge.grid-dbl(root.gid, ri, self.mouse-x); }
+            }
+        }
+    }
+    // full text of the selected cell
+    if g.info != "": Rectangle {
+        y: root.height - 26px; height: 26px; width: root.width;
+        background: #FAFAFA;
+        Rectangle { height: 1px; y: 0; background: Theme.divider; }
+        Text { x: 8px; width: parent.width - 16px; text: g.info; color: Theme.muted; font-size: 12px; vertical-alignment: center; overflow: elide; }
+    }
+    // ------------------------------------------------ inline editors
+    if g.edit-kind == 1: Rectangle {
+        x: min(ed-x, root.width - ed-w); y: ed-y; z: 20;
+        width: ed-w; height: rh + 6px;
+        background: white;
+        ed := LineEdit {
+            width: parent.width; height: parent.height;
+            text: g.edit-text;
+            init => { self.focus(); self.select-all(); }
+            edited(t) => { Bridge.grid-edited(root.gid, t); }
+            accepted(t) => { Bridge.grid-commit(root.gid, t); }
+            key-pressed(e) => {
+                if e.text == Key.Escape { Bridge.grid-cancel(root.gid); return accept; }
+                return reject;
+            }
+            changed has-focus => { if !self.has-focus && !root.sugg-hover { Bridge.grid-commit(root.gid, self.text); } }
+        }
+        if g.sugg.length > 0: Rectangle {
+            y: parent.height + 1px;
+            width: max(parent.width, 360px); height: min(240px, g.sugg.length * 26px + 4px);
+            background: white; border-width: 1px; border-color: Theme.border;
+            drop-shadow-blur: 8px; drop-shadow-color: #00000040;
+            ListView {
+                for s in g.sugg: Rectangle {
+                    height: 26px;
+                    background: sta.has-hover ? Theme.light : white;
+                    Text { x: 8px; width: parent.width - 16px; text: s; vertical-alignment: center; overflow: elide; font-size: Theme.fs; color: Theme.text; }
+                    sta := TouchArea {
+                        mouse-cursor: pointer;
+                        changed has-hover => { root.sugg-hover = self.has-hover; }
+                        clicked => { root.sugg-hover = false; Bridge.grid-commit(root.gid, s); }
+                    }
+                }
+            }
+        }
+    }
+    if g.edit-kind >= 2: Rectangle {
+        // drop-down list: as wide as needed for the explanation text
+        property <length> pw: min(root.width - 8px, max(ed-w, 560px));
+        x: max(4px, min(ed-x, root.width - pw - 4px));
+        y: min(ed-y, max(hh, root.height - self.height - 4px));
+        z: 20;
+        width: pw;
+        height: min(root.height - hh - 8px, (g.edit-kind == 3 ? 40px : 0px) + g.choices.length * 26px + 36px);
+        background: white;
+        border-width: 1px; border-color: Theme.border; border-radius: 4px;
+        drop-shadow-blur: 10px; drop-shadow-color: #00000050;
+        VerticalLayout {
+            padding: 2px;
+            if g.edit-kind == 3: LineEdit {
+                height: 36px;
+                text: g.edit-text;
+                placeholder-text: "Type your own value and press Enter, or pick from the list";
+                init => { self.focus(); self.select-all(); }
+                accepted(t) => { Bridge.grid-commit(root.gid, t); }
+                key-pressed(e) => {
+                    if e.text == Key.Escape { Bridge.grid-cancel(root.gid); return accept; }
+                    return reject;
+                }
+            }
+            ListView {
+                for ch in g.choices: Rectangle {
+                    height: 26px;
+                    background: cta.has-hover ? Theme.light : (ch.value == g.edit-text ? #E3F2FD : white);
+                    Text { x: 8px; width: parent.width - 16px; text: ch.label == "" ? "(empty)" : ch.label; vertical-alignment: center; overflow: elide;
+                           font-size: Theme.fs; color: ch.label == "" ? Theme.muted : Theme.text; }
+                    cta := TouchArea { mouse-cursor: pointer; clicked => { Bridge.grid-commit(root.gid, ch.value); } }
+                }
+            }
+            HorizontalLayout {
+                height: 30px;
+                alignment: end;
+                Rectangle {
+                    width: 80px;
+                    Text { text: "Cancel"; color: Theme.primary; horizontal-alignment: center; vertical-alignment: center; font-size: 12px; }
+                    TouchArea { mouse-cursor: pointer; clicked => { Bridge.grid-cancel(root.gid); } }
+                }
+            }
+        }
+    }
+}
+
+/// small tree (Analysis): rows prepared in Rust, flattened with indentation
+export component TreeList inherits Rectangle {
+    in property <[TreeRow]> rows;
+    in property <int> edit-index: -1;
+    in property <string> edit-text;
+    in property <[string]> edit-all;
+    callback toggle(int);
+    callback select(int);
+    callback start-edit(int);
+    callback commit(int, string);
+    callback cancel();
+    callback delete(int);
+    callback filter(string, [string]) -> [string];
+    in property <int> scroll-to: -1;
+    in property <int> scroll-seq: 0;
+    property <length> rh: 28px;
+    background: white;
+    border-width: 1px;
+    border-color: Theme.divider;
+    border-radius: 6px;
+    clip: true;
+    changed scroll-seq => {
+        if scroll-to >= 0 && (scroll-to * rh < -lv.content-y || (scroll-to + 1) * rh > -lv.content-y + lv.visible-height) {
+            lv.content-y = -max(0px, min(scroll-to * rh - lv.visible-height / 3, rows.length * rh - lv.visible-height));
+        }
+    }
+    lv := ListView {
+        for r[i] in rows: Rectangle {
+            height: rh;
+            background: r.selected ? Theme.sel : (ta.has-hover ? #F5F5F5 : white);
+            ta := TouchArea {
+                clicked => { root.select(i); }
+                double-clicked => { root.start-edit(i); }
+            }
+            Rectangle {
+                x: r.level * 18px + 2px; width: 18px;
+                Text { text: r.has-children ? (r.expanded ? "▾" : "▸") : ""; color: Theme.muted; horizontal-alignment: center; vertical-alignment: center; font-size: 14px; }
+                TouchArea { enabled: r.has-children; mouse-cursor: pointer; clicked => { root.toggle(i); } }
+            }
+            if root.edit-index != i: Text {
+                x: r.level * 18px + 22px;
+                width: parent.width - self.x - 140px;
+                text: r.text;
+                font-weight: r.bold ? 700 : 400;
+                color: r.grey ? #9E9E9E : r.red ? Theme.red : Theme.text;
+                vertical-alignment: center;
+                overflow: elide;
+                font-size: Theme.fs;
+            }
+            if root.edit-index == i: SuggestEdit {
+                x: r.level * 18px + 22px;
+                y: -3px;
+                z: 30;
+                width: parent.width - self.x - 50px;
+                text: root.edit-text;
+                all: root.edit-all;
+                filter(t, a) => { return root.filter(t, a); }
+                committed(t) => { root.commit(i, t); }
+            }
+            if r.risk != "" && root.edit-index != i: Rectangle {
+                x: parent.width - 132px; width: 84px; height: 20px; y: 4px; border-radius: 3px;
+                background: r.risk-bg;
+                Text { text: r.risk; color: r.risk-fg; font-size: 11px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+            }
+            Rectangle {
+                x: parent.width - 44px; width: 40px; height: 20px; y: 4px; border-radius: 3px;
+                background: dta.has-hover ? #FFCDD2 : transparent;
+                Text { text: "DEL"; color: Theme.red; font-size: 10px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
+                dta := TouchArea { mouse-cursor: pointer; clicked => { root.delete(i); } }
+            }
+        }
+    }
+}

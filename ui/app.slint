@@ -1,0 +1,1080 @@
+// SSI HRA - main window with all pages (Slint, Material style). Created 2026-11-30 (UTC+7).
+// Copyright (c) 2026 System Safety, Inc. - MIT License (see LICENSE).
+
+import { LineEdit, TextEdit, ComboBox, ScrollView, ListView, AboutSlint } from "std-widgets.slint";
+import { Theme, Cell, GRow, Col, Choice, Grid, TreeRow, Kpi, MCell, Block, Word, Bridge, PButton, BarButton, Hint, Section, Chip, Card,
+         SuggestEdit, SpellBar, DataGrid, TreeList } from "common.slint";
+import { BubbleChart, RRChart, MatrixMini, MatrixGrid } from "charts.slint";
+
+export { Bridge, Theme, Cell, GRow, Col, Choice, Grid, TreeRow, Kpi, MCell, Block, Word }
+
+export struct BackupItem { name: string, when: string, size: string, kind: string }
+export struct ScopeItem { title: string, text: string, words: [Word], idx: int, hint: string }
+
+export global S {
+    // ---- application
+    in property <bool> has-project;
+    in-out property <int> page;
+    in property <string> project-title;
+    in property <string> file-path;
+    in property <string> version;
+    in property <string> copyright;
+    in property <[string]> recent;
+    in property <string> status;
+    callback page-changed(int);
+    callback new-project();
+    callback open-project();
+    callback import-excel();
+    callback open-recent(int);
+    callback save-copy();
+    callback export-xlsx();
+    callback export-pdf();
+    callback export-template();
+    callback export-docx();
+    callback filter(string, string);
+    callback match-values(string, [string]) -> [string];
+
+    // ---- grids
+    in property <Grid> hazards;
+    in property <Grid> controls;
+    in property <Grid> flat;
+    in property <Grid> checks;
+    in property <Grid> rc;
+    in property <Grid> hc;
+    in property <Grid> actions;
+    in property <Grid> team;
+    in property <Grid> revs;
+    in property <Grid> lists;
+    in property <Grid> sev;
+    in property <Grid> lik;
+    in property <Grid> classes;
+    in property <Grid> log;
+    in property <Grid> pairs;
+    in property <Grid> spell;
+    in property <Grid> users;
+    in property <Grid> refs;
+    in property <Grid> chars;
+    in property <Grid> hzex;
+    in property <Grid> ep;
+    in property <Grid> sw;
+    callback tbl-add(string);
+    callback tbl-delete(string);
+    callback tbl-move(string, int);
+
+    // ---- dashboard
+    in property <[Kpi]> kpis;
+    in property <[MCell]> m-pre;
+    in property <[MCell]> m-post;
+    in property <string> stats;
+
+    // ---- project
+    in property <[string]> meta-labels;
+    in property <[string]> meta-values;
+    in property <string> profile-label;
+    in property <[ScopeItem]> scope-iu;
+    in property <[ScopeItem]> scope-sc;
+    in property <[ScopeItem]> scope-ss;
+    in property <[ScopeItem]> scope-sw;
+    in-out property <int> project-tab;
+    callback meta-edited(int, string);
+    callback scope-edited(int, string);
+    callback scope-fix(int, string, string);
+    callback scope-add-word(string);
+    callback team-add();
+    callback team-delete();
+    callback team-move(int);
+    callback rev-add();
+    callback rev-delete();
+    callback rev-move(int);
+
+    // ---- hazards
+    callback hz-add();
+    callback hz-insert();
+    callback hz-drop();
+
+    // ---- analysis
+    in property <[TreeRow]> tree;
+    in property <int> tree-edit-index: -1;
+    in property <string> tree-edit-text;
+    in property <[string]> tree-edit-all;
+    in property <int> tree-scroll-to: -1;
+    in property <int> tree-scroll-seq;
+    in property <bool> flat-view;
+    in property <bool> line-selected;
+    in property <int> line-seq;
+    in property <string> hazard-info;
+    in property <[string]> hz-names;
+    in property <int> hz-index;
+    in property <string> cause-text;
+    in property <[string]> cause-all;
+    in property <string> source-text;
+    in property <[string]> source-all;
+    in property <[string]> lik-names;
+    in property <int> pre-index;
+    in property <int> post-index;
+    in property <[string]> sev-names;
+    in property <int> post-s-index;
+    in property <bool> post-s-changed;
+    callback post-s-selected(int);
+    // backup / restore
+    in property <[BackupItem]> backups;
+    in-out property <int> backup-sel: -1;
+    in property <string> backup-folder;
+    callback backup-now();
+    callback backup-restore(int);
+    callback backup-restore-file();
+    callback backup-open-folder();
+    callback backup-refresh();
+    // about
+    in property <string> about-text;
+    in property <string> notices;
+    in property <string> pre-chip;
+    in property <color> pre-bg: #ECEFF1;
+    in property <color> pre-fg: #37474F;
+    in property <string> post-chip;
+    in property <color> post-bg: #ECEFF1;
+    in property <color> post-fg: #37474F;
+    in property <string> rr-chip;
+    in property <string> note-text;
+    in property <int> note-seq;
+    in property <[Word]> note-words;
+    in property <[Word]> line-words;
+    in property <string> check-text;
+    callback tree-toggle(int);
+    callback tree-select(int);
+    callback tree-start-edit(int);
+    callback tree-commit(int, string);
+    callback tree-cancel();
+    callback tree-delete(int);
+    callback new-line();
+    callback new-cause();
+    callback delete-line();
+    callback move-line(int);
+    callback sort-all();
+    callback toggle-view();
+    callback hz-changed(int);
+    callback cause-committed(string);
+    callback source-committed(string);
+    callback pre-changed(int);
+    callback post-changed(int);
+    callback note-edited(string);
+    callback line-fix(string, string);
+    callback line-add-word(string);
+    callback ctrl-add();
+    callback ctrl-insert();
+    callback ctrl-delete();
+    callback ctrl-move(int);
+
+    // ---- checks / charts
+    in property <string> checks-count;
+    in property <[MCell]> c-pre;
+    in property <[MCell]> c-post;
+    in property <[string]> sev-labels;
+    in property <[string]> lik-labels;
+    in property <int> max-pre: 1;
+    in property <int> max-post: 1;
+    in property <[int]> rr-values;
+    in property <[string]> rr-ticks;
+    in property <int> rr-top: 1;
+
+    // ---- actions
+    callback act-add();
+    callback act-delete();
+    callback act-move(int);
+
+    // ---- risk matrix
+    in property <[string]> basis-names;
+    in property <int> basis-index;
+    in property <string> basis-hint;
+    in property <[string]> profile-names;
+    in property <int> active-index;
+    in property <string> active-why;
+    in property <[MCell]> active-cells;
+    in property <[string]> m-sev-labels;
+    in property <[string]> m-lik-labels;
+    in property <[string]> lib-items;
+    in property <int> lib-index;
+    in property <string> p-name;
+    in property <string> p-why;
+    in property <int> p-seq;
+    in property <[MCell]> edit-cells;
+    in property <[string]> class-codes;
+    callback basis-changed(int);
+    callback active-changed(int);
+    callback lib-select(int);
+    callback p-name-edited(string);
+    callback p-why-edited(string);
+    callback p-copy();
+    callback p-delete();
+    callback cell-set(int, int, string);
+
+    // ---- terms & spelling
+    in-out property <int> terms-tab;
+    in property <[string]> field-names;
+    in property <int> field-index;
+    in property <string> pairs-count;
+    in property <string> spell-count;
+    callback terms-tab-changed(int);
+    callback field-changed(int);
+    callback keep(bool);
+    callback replace-sel();
+    callback add-dict();
+    callback recheck();
+
+    // ---- settings
+    in-out property <int> settings-tab;
+    in property <[string]> list-names;
+    in property <int> list-index;
+    callback settings-tab-changed(int);
+    callback list-changed(int);
+    callback list-add();
+    callback list-delete();
+    callback list-move(int);
+
+    // ---- help
+    in property <[Block]> manual;
+    in property <string> license;
+
+    // ---- input dialog
+    in property <bool> dlg-visible;
+    in property <string> dlg-title;
+    in property <string> dlg-label;
+    in property <string> dlg-text;
+    in property <[string]> dlg-all;
+    callback dlg-ok(string);
+    callback dlg-cancel();
+}
+
+component Tabs inherits Rectangle {
+    in property <[string]> tabs;
+    in-out property <int> index;
+    in property <length> pad: 36px;
+    callback changed-to(int);
+    height: 40px;
+    HorizontalLayout {
+        alignment: start;
+        for t[i] in tabs: Rectangle {
+            min-width: tt.preferred-width + root.pad;
+            tt := Text {
+                text: t; font-size: Theme.fs; color: i == root.index ? Theme.dark : Theme.muted;
+                font-weight: i == root.index ? 700 : 400; horizontal-alignment: center; vertical-alignment: center;
+            }
+            Rectangle { y: parent.height - 3px; height: 3px; background: i == root.index ? Theme.accent : transparent; }
+            TouchArea { mouse-cursor: pointer; clicked => { root.index = i; root.changed-to(i); } }
+        }
+    }
+    Rectangle { y: parent.height - 1px; height: 1px; background: Theme.divider; }
+}
+
+component FilterBox inherits LineEdit {
+    in property <string> gid;
+    width: 240px;
+    height: 34px;
+    placeholder-text: "Filter ...";
+    edited(t) => { S.filter(gid, t); }
+}
+
+component Page inherits Rectangle {
+    background: Theme.bg;
+}
+
+// ------------------------------------------------------------------ Welcome
+component WelcomeView inherits Rectangle {
+    background: Theme.bg;
+    Card {
+        width: min(640px, parent.width - 40px);
+        height: min(560px, parent.height - 40px);
+        VerticalLayout {
+            padding: 28px;
+            spacing: 12px;
+            HorizontalLayout { alignment: start; Image { source: @image-url("../assets/ssi_logo.png"); height: 64px; width: 70px; image-fit: contain; } }
+            Text { text: "SSI HRA"; font-size: 30px; font-weight: 700; color: Theme.dark; }
+            Hint { text: "Hazard & Risk Analysis  -  version " + S.version; }
+            HorizontalLayout {
+                spacing: 10px;
+                alignment: start;
+                PButton { text: "New project"; clicked => { S.new-project(); } }
+                PButton { text: "Open project"; secondary: true; clicked => { S.open-project(); } }
+                PButton { text: "Import Excel"; secondary: true; clicked => { S.import-excel(); } }
+            }
+            if S.recent.length > 0: Section { text: "Recent projects (click):"; }
+            if S.recent.length > 0: Rectangle {
+                vertical-stretch: 1;
+                background: white; border-width: 1px; border-color: Theme.divider; border-radius: 6px;
+                ListView {
+                    for r[i] in S.recent: Rectangle {
+                        height: 30px;
+                        background: rta.has-hover ? Theme.light : transparent;
+                        Text { x: 10px; width: parent.width - 20px; text: r; vertical-alignment: center; overflow: elide; color: Theme.text; font-size: Theme.fs; }
+                        rta := TouchArea { mouse-cursor: pointer; clicked => { S.open-recent(i); } }
+                    }
+                }
+            }
+            if S.recent.length == 0: Rectangle { vertical-stretch: 1; }
+            Hint { text: S.copyright + ". Provided 'as is', without warranty - see Help > License."; }
+        }
+    }
+}
+
+// ------------------------------------------------------------------ Dashboard
+component DashboardPage inherits Page {
+    VerticalLayout {
+        padding: 20px;
+        spacing: 12px;
+        GridLayout {
+            spacing: 12px;
+            Row {
+                for k[i] in [0, 1, 2, 3]: Card {
+                    height: 100px;
+                    VerticalLayout {
+                        padding: 14px; spacing: 2px;
+                        Text { text: S.kpis[k].title; color: Theme.muted; font-size: 12px; }
+                        Text { text: S.kpis[k].value; color: S.kpis[k].color; font-size: 26px; font-weight: 700; }
+                        Text { text: S.kpis[k].sub; color: Theme.muted; font-size: 11px; wrap: word-wrap; }
+                    }
+                }
+            }
+            Row {
+                for k[i] in [4, 5, 6, 7]: Card {
+                    height: 100px;
+                    VerticalLayout {
+                        padding: 14px; spacing: 2px;
+                        Text { text: S.kpis[k].title; color: Theme.muted; font-size: 12px; }
+                        Text { text: S.kpis[k].value; color: S.kpis[k].color; font-size: 26px; font-weight: 700; }
+                        Text { text: S.kpis[k].sub; color: Theme.muted; font-size: 11px; wrap: word-wrap; }
+                    }
+                }
+            }
+        }
+        HorizontalLayout {
+            spacing: 12px;
+            vertical-stretch: 1;
+            Card { MatrixMini { x: 14px; y: 12px; width: parent.width - 28px; height: parent.height - 24px; title: "Before risk control (risk lines)"; cells: S.m-pre; } }
+            Card { MatrixMini { x: 14px; y: 12px; width: parent.width - 28px; height: parent.height - 24px; title: "After risk control (risk lines)"; cells: S.m-post; } }
+            Card {
+                ScrollView {
+                    x: 14px; y: 12px; width: parent.width - 28px; height: parent.height - 24px;
+                    Text { width: 100%; height: self.preferred-height; y: 0; text: S.stats; wrap: word-wrap; color: Theme.text; font-size: 13px; vertical-alignment: top; }
+                }
+            }
+        }
+    }
+}
+
+component TableBar inherits HorizontalLayout {
+    in property <string> gid;
+    spacing: 8px; alignment: start;
+    PButton { text: "+ Add"; clicked => { S.tbl-add(root.gid); } }
+    PButton { text: "Delete"; secondary: true; clicked => { S.tbl-delete(root.gid); } }
+    PButton { text: "▲"; secondary: true; clicked => { S.tbl-move(root.gid, -1); } }
+    PButton { text: "▼"; secondary: true; clicked => { S.tbl-move(root.gid, 1); } }
+}
+
+component ScopeSections inherits ScrollView {
+    in property <[ScopeItem]> items;
+    VerticalLayout {
+        width: root.visible-width;
+        padding: 8px; spacing: 6px; alignment: start;
+        for sc in root.items: VerticalLayout {
+            spacing: 4px;
+            Section { text: sc.title; }
+            Hint { text: sc.hint; }
+            TextEdit {
+                height: 96px;
+                text: sc.text;
+                wrap: word-wrap;
+                edited(t) => { S.scope-edited(sc.idx, t); }
+            }
+            SpellBar { words: sc.words; fix(w, s) => { S.scope-fix(sc.idx, w, s); } add(w) => { S.scope-add-word(w); } }
+        }
+    }
+}
+
+// ------------------------------------------------------------------ Project
+component ProjectPage inherits Page {
+    VerticalLayout {
+        padding: 20px;
+        spacing: 8px;
+        Tabs { pad: 22px; tabs: ["General", "Team", "Revisions", "Intended use", "Scope", "References", "Safe state", "Characteristics", "Hazard domains", "Ess. performance", "Software"]; index <=> S.project-tab; }
+        if S.project-tab == 0: Card {
+            vertical-stretch: 1;
+            VerticalLayout {
+                padding: 20px; spacing: 10px; alignment: start;
+                for lab[i] in S.meta-labels: HorizontalLayout {
+                    spacing: 12px;
+                    Text { width: 140px; text: lab; vertical-alignment: center; color: Theme.text; font-size: Theme.fs; }
+                    LineEdit {
+                        width: 520px; height: 34px;
+                        text: S.meta-values[i];
+                        placeholder-text: lab == "Date" ? "yyyy-mm-dd" : "";
+                        accepted(t) => { S.meta-edited(i, t); }
+                        changed has-focus => { if !self.has-focus { S.meta-edited(i, self.text); } }
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                }
+                HorizontalLayout { spacing: 12px; Text { width: 140px; text: "Risk profile"; color: Theme.text; } Text { text: S.profile-label + "   (change on page Risk Matrix)"; color: Theme.text; } }
+                HorizontalLayout { spacing: 12px; Text { width: 140px; text: "Project file"; color: Theme.text; } Text { text: S.file-path; color: Theme.muted; wrap: word-wrap; } }
+                Hint { text: "Every change is saved immediately in the project file. The device name is used in the purpose text of the PDF."; }
+            }
+        }
+        if S.project-tab == 1: VerticalLayout {
+            spacing: 8px;
+            HorizontalLayout {
+                spacing: 8px; alignment: start;
+                PButton { text: "+ Add"; clicked => { S.team-add(); } }
+                PButton { text: "Delete"; secondary: true; clicked => { S.team-delete(); } }
+                PButton { text: "▲"; secondary: true; clicked => { S.team-move(-1); } }
+                PButton { text: "▼"; secondary: true; clicked => { S.team-move(1); } }
+            }
+            DataGrid { g: S.team; gid: "team"; vertical-stretch: 1; }
+        }
+        if S.project-tab == 2: VerticalLayout {
+            spacing: 8px;
+            HorizontalLayout {
+                spacing: 8px; alignment: start;
+                PButton { text: "+ Add"; clicked => { S.rev-add(); } }
+                PButton { text: "Delete"; secondary: true; clicked => { S.rev-delete(); } }
+                PButton { text: "▲"; secondary: true; clicked => { S.rev-move(-1); } }
+                PButton { text: "▼"; secondary: true; clicked => { S.rev-move(1); } }
+            }
+            DataGrid { g: S.revs; gid: "revs"; vertical-stretch: 1; }
+        }
+        if S.project-tab == 3: VerticalLayout {
+            spacing: 6px;
+            Section { text: "User groups (user characteristics)"; }
+            TableBar { gid: "users"; }
+            DataGrid { g: S.users; gid: "users"; height: 190px; }
+            ScopeSections { items: S.scope-iu; vertical-stretch: 1; }
+        }
+        if S.project-tab == 4: ScopeSections { items: S.scope-sc; vertical-stretch: 1; }
+        if S.project-tab == 5: VerticalLayout {
+            spacing: 8px;
+            Hint { text: "Methodology = standards the analysis method is based on. Compliance = consensus standards whose risks are covered by compliance; 'Consideration' states how (shown in the report chapter 'Risks evaluated in consensus standards')."; }
+            TableBar { gid: "refs"; }
+            DataGrid { g: S.refs; gid: "refs"; vertical-stretch: 1; }
+        }
+        if S.project-tab == 6: ScopeSections { items: S.scope-ss; vertical-stretch: 1; }
+        if S.project-tab == 7: VerticalLayout {
+            spacing: 8px;
+            Hint { text: "ISO 14971 / ISO/TR 24971 Annex A: answer each question for this device. Relevant = Yes means the characteristic can affect safety and should be reflected in the hazard list. Double-click a cell to edit; the full question is shown below the table."; }
+            TableBar { gid: "chars"; }
+            DataGrid { g: S.chars; gid: "chars"; vertical-stretch: 1; }
+        }
+        if S.project-tab == 8: VerticalLayout {
+            spacing: 8px;
+            Hint { text: "ISO 14971:2019 Annex C: mark each example Applicable or Not applicable (shown struck through in the report) and give a short rationale. '+ Add' adds a device-specific hazard (status Added)."; }
+            TableBar { gid: "hzex"; }
+            DataGrid { g: S.hzex; gid: "hzex"; vertical-stretch: 1; }
+        }
+        if S.project-tab == 9: VerticalLayout {
+            spacing: 8px;
+            Hint { text: "Essential performance (IEC 60601-1, 3.27): clinical functions whose loss or degradation beyond the stated limits results in an unacceptable risk. Give a measurable pass / fail criterion and the alarm or risk control (RC-) that protects it."; }
+            TableBar { gid: "ep"; }
+            DataGrid { g: S.ep; gid: "ep"; vertical-stretch: 1; }
+        }
+        if S.project-tab == 10: VerticalLayout {
+            spacing: 6px;
+            ScopeSections { items: S.scope-sw; height: 200px; }
+            Section { text: "Software systems (IEC 62304 software safety class)"; }
+            TableBar { gid: "sw"; }
+            DataGrid { g: S.sw; gid: "sw"; vertical-stretch: 1; }
+        }
+    }
+}
+
+// ------------------------------------------------------------------ Hazards
+component HazardsPage inherits Page {
+    VerticalLayout {
+        padding: 20px;
+        spacing: 8px;
+        HorizontalLayout {
+            spacing: 8px;
+            PButton { text: "+ Add hazard"; clicked => { S.hz-add(); } }
+            PButton { text: "Insert hazard above"; secondary: true; clicked => { S.hz-insert(); } }
+            PButton { text: "Drop / reactivate"; secondary: true; clicked => { S.hz-drop(); } }
+            Rectangle { horizontal-stretch: 1; }
+            FilterBox { gid: "hazards"; placeholder-text: "Filter hazards ..."; }
+        }
+        Hint {
+            text: "IDs (H-1, H-2 ...) are assigned automatically in table order. 'Insert hazard above' renumbers the following hazards - the analysis keeps its links automatically. Double-click a cell to edit it (situation and harm suggest existing entries). DEL deletes a hazard permanently (following hazards move up); to keep it documented instead, set it to Dropped and give the reason.";
+        }
+        DataGrid { g: S.hazards; gid: "hazards"; vertical-stretch: 1; }
+    }
+}
+
+// ------------------------------------------------------------------ Analysis
+component AnalysisPage inherits Page {
+    VerticalLayout {
+        padding: 20px;
+        spacing: 8px;
+        HorizontalLayout {
+            spacing: 8px;
+            PButton { text: "+ Risk line"; clicked => { S.new-line(); } }
+            PButton { text: "+ Cause"; secondary: true; clicked => { S.new-cause(); } }
+            PButton { text: "Delete risk line"; secondary: true; clicked => { S.delete-line(); } }
+            PButton { text: "▲"; secondary: true; clicked => { S.move-line(-1); } }
+            PButton { text: "▼"; secondary: true; clicked => { S.move-line(1); } }
+            PButton { text: "Sort"; secondary: true; clicked => { S.sort-all(); } }
+            Rectangle { horizontal-stretch: 1; }
+            if S.flat-view: FilterBox { gid: "flat"; }
+            PButton { text: S.flat-view ? "Tree view" : "Table view"; secondary: true; clicked => { S.toggle-view(); } }
+        }
+        if !S.flat-view: HorizontalLayout {
+            spacing: 10px;
+            vertical-stretch: 1;
+            TreeList {
+                width: 36%;
+                rows: S.tree;
+                edit-index: S.tree-edit-index;
+                edit-text: S.tree-edit-text;
+                edit-all: S.tree-edit-all;
+                scroll-to: S.tree-scroll-to;
+                scroll-seq: S.tree-scroll-seq;
+                toggle(i) => { S.tree-toggle(i); }
+                select(i) => { S.tree-select(i); }
+                start-edit(i) => { S.tree-start-edit(i); }
+                commit(i, t) => { S.tree-commit(i, t); }
+                cancel => { S.tree-cancel(); }
+                delete(i) => { S.tree-delete(i); }
+                filter(t, a) => { return S.match-values(t, a); }
+            }
+            if !S.line-selected: Card {
+                VerticalLayout {
+                    padding: 16px; spacing: 10px; alignment: start;
+                    Text { text: S.hazard-info; wrap: word-wrap; color: Theme.text; font-size: 14px; }
+                    HorizontalLayout { alignment: start; PButton { text: "+ First risk line for this hazard"; clicked => { S.new-line(); } } }
+                }
+            }
+            if S.line-selected: VerticalLayout {
+                spacing: 6px;
+                property <int> seq: S.line-seq;
+                changed seq => {
+                    hzcb.current-index = S.hz-index;
+                    cse.text = S.cause-text;
+                    sre.text = S.source-text;
+                    precb.current-index = S.pre-index;
+                    postcb.current-index = S.post-index;
+                    postscb.current-index = S.post-s-index;
+                    note.text = S.note-text;
+                }
+                GridLayout {
+                    spacing: 6px;
+                    Row {
+                        Text { text: "Hazard"; vertical-alignment: center; color: Theme.text; }
+                        hzcb := ComboBox { colspan: 3; model: S.hz-names; current-index: S.hz-index; selected => { S.hz-changed(self.current-index); } }
+                    }
+                    Row {
+                        Text { text: "Hazard cause"; vertical-alignment: center; color: Theme.text; }
+                        cse := SuggestEdit {
+                            colspan: 3; text: S.cause-text; all: S.cause-all; placeholder: "Type to search all hazard causes of the project";
+                            filter(t, a) => { return S.match-values(t, a); }
+                            committed(t) => { S.cause-committed(t); }
+                        }
+                    }
+                    Row {
+                        Text { text: "Technical source"; vertical-alignment: center; color: Theme.text; }
+                        sre := SuggestEdit {
+                            colspan: 3; text: S.source-text; all: S.source-all; placeholder: "Type to search all technical sources of the project";
+                            filter(t, a) => { return S.match-values(t, a); }
+                            committed(t) => { S.source-committed(t); }
+                        }
+                    }
+                    Row {
+                        Text { text: "Likelihood before"; vertical-alignment: center; color: Theme.text; }
+                        precb := ComboBox { model: S.lik-names; current-index: S.pre-index; selected => { S.pre-changed(self.current-index); } }
+                        Chip { text: S.pre-chip; bgc: S.pre-bg; fgc: S.pre-fg; }
+                        Rectangle { }
+                    }
+                    Row {
+                        Text { text: "Likelihood after\n(whole bundle)"; vertical-alignment: center; color: Theme.text; }
+                        postcb := ComboBox { model: S.lik-names; current-index: S.post-index; selected => { S.post-changed(self.current-index); } }
+                        Chip { text: S.post-chip; bgc: S.post-bg; fgc: S.post-fg; }
+                        Chip { text: S.rr-chip; }
+                    }
+                    Row {
+                        Text { text: "Severity after\n(rarely changes)"; vertical-alignment: center; color: S.post-s-changed ? #E65100 : Theme.text; }
+                        postscb := ComboBox { model: S.sev-names; current-index: S.post-s-index; selected => { S.post-s-selected(self.current-index); } }
+                        Text {
+                            colspan: 2; vertical-alignment: center; wrap: word-wrap; font-size: 11px;
+                            color: S.post-s-changed ? #E65100 : Theme.muted;
+                            text: S.post-s-changed ? "⚠ Severity changed by risk control - rare: only if a measure really limits the possible harm (e.g. energy / dose limiter). Give the reason in the bundle rationale."
+                                                   : "⚠ Normally unchanged: risk control reduces the probability of harm, not its severity. Change only in rare cases.";
+                        }
+                    }
+                }
+                note := TextEdit {
+                    height: 60px;
+                    text: S.note-text;
+                    wrap: word-wrap;
+                    placeholder-text: "Bundle rationale: which measures act together, independence, system state, alarm reaction vs. latency ...";
+                    edited(t) => { S.note-edited(t); }
+                }
+                SpellBar { words: S.note-words; fix(w, s) => { S.line-fix(w, s); } add(w) => { S.line-add-word(w); } }
+                if S.check-text != "": Text { text: S.check-text; color: Theme.red; wrap: word-wrap; font-size: 12px; }
+                SpellBar { words: S.line-words; fix(w, s) => { S.line-fix(w, s); } add(w) => { S.line-add-word(w); } }
+                Section { text: "Risk control measures of this bundle"; }
+                HorizontalLayout {
+                    spacing: 8px; alignment: start;
+                    PButton { text: "+ Measure"; clicked => { S.ctrl-add(); } }
+                    PButton { text: "Insert above"; secondary: true; clicked => { S.ctrl-insert(); } }
+                    PButton { text: "Delete"; secondary: true; clicked => { S.ctrl-delete(); } }
+                    PButton { text: "▲"; secondary: true; clicked => { S.ctrl-move(-1); } }
+                    PButton { text: "▼"; secondary: true; clicked => { S.ctrl-move(1); } }
+                }
+                DataGrid { g: S.controls; gid: "controls"; vertical-stretch: 1; }
+            }
+        }
+        if S.flat-view: VerticalLayout {
+            spacing: 6px;
+            Hint { text: "Classic layout: repeated hazard / cause / source left blank. Double-click a row to edit it in the tree view."; }
+            DataGrid { g: S.flat; gid: "flat"; vertical-stretch: 1; }
+        }
+    }
+}
+
+// ------------------------------------------------------------------ Checks
+component ChecksPage inherits Page {
+    VerticalLayout {
+        padding: 20px;
+        spacing: 8px;
+        HorizontalLayout {
+            Text { text: S.checks-count; font-weight: 700; color: Theme.text; vertical-alignment: center; }
+            Rectangle { horizontal-stretch: 1; }
+            FilterBox { gid: "checks"; placeholder-text: "Filter, e.g. 'Verification' ..."; }
+        }
+        Hint { text: "Everything that is still missing or questionable. Double-click a row to jump to the place in the analysis."; }
+        DataGrid { g: S.checks; gid: "checks"; vertical-stretch: 1; }
+    }
+}
+
+// ------------------------------------------------------------------ Charts
+component ChartsPage inherits Page {
+    VerticalLayout {
+        padding: 20px;
+        spacing: 12px;
+        HorizontalLayout {
+            spacing: 12px;
+            vertical-stretch: 3;
+            Card { BubbleChart { x: 8px; y: 8px; width: parent.width - 16px; height: parent.height - 16px; title: "Unmitigated risk distribution";
+                                 cells: S.c-pre; sev-labels: S.sev-labels; lik-labels: S.lik-labels; maxn: S.max-pre; } }
+            Card { BubbleChart { x: 8px; y: 8px; width: parent.width - 16px; height: parent.height - 16px; title: "Mitigated risk distribution";
+                                 cells: S.c-post; sev-labels: S.sev-labels; lik-labels: S.lik-labels; maxn: S.max-post; } }
+        }
+        Card {
+            vertical-stretch: 2;
+            RRChart { x: 8px; y: 8px; width: parent.width - 16px; height: parent.height - 16px; values: S.rr-values; ticks: S.rr-ticks; top-v: S.rr-top; }
+        }
+    }
+}
+
+// ------------------------------------------------------------------ RC / HC
+component RCHCPage inherits Page {
+    VerticalLayout {
+        padding: 20px;
+        spacing: 8px;
+        Hint { text: "Numbered in order of first appearance in the analysis - numbers change when the analysis order changes; quote them only from a released PDF."; }
+        HorizontalLayout {
+            spacing: 12px;
+            vertical-stretch: 1;
+            VerticalLayout {
+                horizontal-stretch: 3;
+                spacing: 6px;
+                HorizontalLayout { Section { text: "Unique risk controls (RC)"; vertical-alignment: center; } Rectangle { horizontal-stretch: 1; } FilterBox { gid: "rc"; } }
+                DataGrid { g: S.rc; gid: "rc"; vertical-stretch: 1; }
+            }
+            VerticalLayout {
+                horizontal-stretch: 2;
+                spacing: 6px;
+                HorizontalLayout { Section { text: "Unique hazard causes (HC)"; vertical-alignment: center; } Rectangle { horizontal-stretch: 1; } FilterBox { gid: "hc"; } }
+                DataGrid { g: S.hc; gid: "hc"; vertical-stretch: 1; }
+            }
+        }
+    }
+}
+
+// ------------------------------------------------------------------ Actions
+component ActionsPage inherits Page {
+    VerticalLayout {
+        padding: 20px;
+        spacing: 8px;
+        HorizontalLayout {
+            spacing: 8px; alignment: start;
+            PButton { text: "+ Add"; clicked => { S.act-add(); } }
+            PButton { text: "Delete"; secondary: true; clicked => { S.act-delete(); } }
+            PButton { text: "▲"; secondary: true; clicked => { S.act-move(-1); } }
+            PButton { text: "▼"; secondary: true; clicked => { S.act-move(1); } }
+        }
+        Hint { text: "Dates as yyyy-mm-dd. Overdue open actions are shown with a red due date. A Ref containing only a hazard ID (e.g. H-3) is renumbered when hazards are inserted or deleted."; }
+        DataGrid { g: S.actions; gid: "actions"; vertical-stretch: 1; }
+    }
+}
+
+// ------------------------------------------------------------------ Risk matrix
+component MatrixPage inherits Page {
+    property <int> seq: S.p-seq;
+    changed seq => {
+        bcb.current-index = S.basis-index;
+        acb.current-index = S.active-index;
+        pn.text = S.p-name;
+        pw.text = S.p-why;
+    }
+    VerticalLayout {
+        padding: 20px;
+        spacing: 8px;
+        HorizontalLayout {
+            spacing: 10px;
+            Text { text: "Regulatory basis"; font-weight: 700; vertical-alignment: center; color: Theme.text; }
+            bcb := ComboBox { width: 340px; model: S.basis-names; current-index: S.basis-index; selected => { S.basis-changed(self.current-index); } }
+            Text { text: "   Active risk profile"; font-weight: 700; vertical-alignment: center; color: Theme.text; }
+            acb := ComboBox { width: 330px; model: S.profile-names; current-index: S.active-index; selected => { S.active-changed(self.current-index); } }
+            Rectangle { horizontal-stretch: 1; }
+        }
+        Hint { text: S.basis-hint; }
+        Hint { text: S.active-why; }
+        Card {
+            vertical-stretch: 2;
+            MatrixGrid { x: 10px; y: 10px; width: parent.width - 20px; height: parent.height - 20px; cells: S.active-cells; sev-labels: S.m-sev-labels; lik-labels: S.m-lik-labels; }
+        }
+        Hint { text: "The active matrix rates every risk line (rows = severity, columns = likelihood). Choose the profile that fits the benefit of the device and justify it in the Risk Management Plan (ISO 14971:2019 clause 4.4). Edit profiles in the library below - click a cell to change its class."; }
+        Rectangle { height: 1px; background: Theme.divider; }
+        HorizontalLayout {
+            spacing: 12px;
+            vertical-stretch: 3;
+            VerticalLayout {
+                width: 300px;
+                spacing: 6px;
+                Section { text: "Profile library"; }
+                Rectangle {
+                    vertical-stretch: 1;
+                    background: white; border-width: 1px; border-color: Theme.divider; border-radius: 6px;
+                    ListView {
+                        for it[i] in S.lib-items: Rectangle {
+                            height: 32px;
+                            background: i == S.lib-index ? Theme.sel : (lta.has-hover ? #F5F5F5 : transparent);
+                            Text { x: 10px; width: parent.width - 20px; text: it; vertical-alignment: center; overflow: elide; color: Theme.text; font-size: Theme.fs; }
+                            lta := TouchArea { clicked => { S.lib-select(i); } }
+                        }
+                    }
+                }
+                HorizontalLayout { spacing: 8px; alignment: start; PButton { text: "+ Copy"; clicked => { S.p-copy(); } } PButton { text: "Delete"; secondary: true; clicked => { S.p-delete(); } } }
+            }
+            VerticalLayout {
+                spacing: 6px;
+                HorizontalLayout {
+                    spacing: 8px;
+                    Text { text: "Name"; vertical-alignment: center; color: Theme.text; }
+                    pn := LineEdit { height: 34px; text: S.p-name; accepted(t) => { S.p-name-edited(t); } changed has-focus => { if !self.has-focus { S.p-name-edited(self.text); } } }
+                }
+                pw := TextEdit { height: 56px; text: S.p-why; wrap: word-wrap; edited(t) => { S.p-why-edited(t); } }
+                Card {
+                    vertical-stretch: 1;
+                    MatrixGrid {
+                        x: 10px; y: 10px; width: parent.width - 20px; height: parent.height - 20px;
+                        cells: S.edit-cells; sev-labels: S.m-sev-labels; lik-labels: S.m-lik-labels; editable: true; classes: S.class-codes;
+                        set-cell(s, l, c) => { S.cell-set(s, l, c); }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ------------------------------------------------------------------ Terms & spelling
+component TermsPage inherits Page {
+    VerticalLayout {
+        padding: 20px;
+        spacing: 8px;
+        Tabs { tabs: ["Similar entries", "Spelling"]; index <=> S.terms-tab; changed-to(i) => { S.terms-tab-changed(i); } }
+        if S.terms-tab == 0: VerticalLayout {
+            spacing: 8px;
+            HorizontalLayout {
+                spacing: 10px;
+                Text { text: "Field"; vertical-alignment: center; color: Theme.text; }
+                ComboBox { width: 260px; model: S.field-names; current-index: S.field-index; selected => { S.field-changed(self.current-index); } }
+                Text { text: S.pairs-count; vertical-alignment: center; font-weight: 700; color: Theme.text; }
+                Rectangle { horizontal-stretch: 1; }
+                PButton { text: "Keep A (left) for selected"; clicked => { S.keep(true); } }
+                PButton { text: "Keep B (right) for selected"; secondary: true; clicked => { S.keep(false); } }
+            }
+            Hint { text: "Pairs of entries that are almost identical (spelling, upper/lower case, punctuation). They are counted as different causes / sources / measures although they mean the same. Select a row and choose which spelling to keep - all uses of the other spelling are replaced. A = the more frequently used entry."; }
+            DataGrid { g: S.pairs; gid: "pairs"; vertical-stretch: 1; }
+        }
+        if S.terms-tab == 1: VerticalLayout {
+            spacing: 8px;
+            HorizontalLayout {
+                spacing: 10px;
+                Text { text: S.spell-count; vertical-alignment: center; font-weight: 700; color: Theme.text; }
+                Rectangle { horizontal-stretch: 1; }
+                PButton { text: "Replace everywhere"; clicked => { S.replace-sel(); } }
+                PButton { text: "Add to dictionary"; secondary: true; clicked => { S.add-dict(); } }
+                PButton { text: "Re-check"; secondary: true; clicked => { S.recheck(); } }
+            }
+            Hint { text: "Words not found in the English dictionary, the built-in medical / technical word list or your own dictionary. Double-click 'Replace with' to pick or type the correct spelling, select the row(s) and click 'Replace everywhere' - or add correct technical terms / names to the dictionary (stored in the project and in your user dictionary)."; }
+            DataGrid { g: S.spell; gid: "spell"; vertical-stretch: 1; }
+        }
+    }
+}
+
+// ------------------------------------------------------------------ Settings
+component SettingsPage inherits Page {
+    VerticalLayout {
+        padding: 20px;
+        spacing: 8px;
+        Tabs { tabs: ["Lists", "Severity scale", "Likelihood scale", "Risk classes", "Change log"]; index <=> S.settings-tab; changed-to(i) => { S.settings-tab-changed(i); } }
+        if S.settings-tab == 0: VerticalLayout {
+            spacing: 8px;
+            HorizontalLayout {
+                spacing: 10px;
+                Text { text: "List"; vertical-alignment: center; color: Theme.text; }
+                ComboBox { width: 280px; model: S.list-names; current-index: S.list-index; selected => { S.list-changed(self.current-index); } }
+                PButton { text: "+ Add"; clicked => { S.list-add(); } }
+                PButton { text: "Delete"; secondary: true; clicked => { S.list-delete(); } }
+                PButton { text: "▲"; secondary: true; clicked => { S.list-move(-1); } }
+                PButton { text: "▼"; secondary: true; clicked => { S.list-move(1); } }
+                Rectangle { horizontal-stretch: 1; }
+            }
+            Hint { text: "Drop-down lists of the project. The description is shown in the drop-downs. Renaming an entry does not change values already used in the analysis."; }
+            DataGrid { g: S.lists; gid: "lists"; vertical-stretch: 1; }
+        }
+        if S.settings-tab == 1: VerticalLayout { spacing: 8px; Hint { text: "Levels 1-5 are fixed; names and texts can be changed (double-click)."; } DataGrid { g: S.sev; gid: "sev"; vertical-stretch: 1; } }
+        if S.settings-tab == 2: VerticalLayout { spacing: 8px; Hint { text: "Levels 1-5 are fixed; names and texts can be changed (double-click)."; } DataGrid { g: S.lik; gid: "lik"; vertical-stretch: 1; } }
+        if S.settings-tab == 3: VerticalLayout { spacing: 8px; Hint { text: "The codes IT / ALARP / AFAP / BA are fixed; names and texts can be changed (double-click)."; } DataGrid { g: S.classes; gid: "classes"; vertical-stretch: 1; } }
+        if S.settings-tab == 4: DataGrid { g: S.log; gid: "log"; vertical-stretch: 1; }
+    }
+}
+
+// ------------------------------------------------------------------ Help
+component HelpPage inherits Page {
+    Card {
+        x: 20px; y: 20px; width: parent.width - 40px; height: parent.height - 40px;
+        ScrollView {
+            x: 4px; y: 4px; width: parent.width - 8px; height: parent.height - 8px;
+            VerticalLayout {
+                padding: 16px;
+                spacing: 6px;
+                Text { text: "SSI HRA - User manual (version " + S.version + ")"; font-size: 22px; font-weight: 700; color: Theme.dark; }
+                for b in S.manual: Rectangle {
+                    min-height: bl.preferred-height;
+                    bl := VerticalLayout {
+                        if b.kind == "h1": Rectangle {
+                            height: 34px; background: Theme.primary;
+                            Text { x: 8px; text: b.a + "   " + b.b; color: white; font-size: 16px; font-weight: 700; vertical-alignment: center; }
+                        }
+                        if b.kind == "h2": Text { text: b.a; color: Theme.primary; font-size: 15px; font-weight: 700; }
+                        if b.kind == "p": Text { text: b.a; wrap: word-wrap; color: Theme.text; font-size: Theme.fs; }
+                        if b.kind == "kv": HorizontalLayout {
+                            spacing: 10px;
+                            Text { width: 210px; text: b.a; font-weight: 700; wrap: word-wrap; color: Theme.dark; font-size: Theme.fs; }
+                            Text { text: b.b; wrap: word-wrap; color: Theme.text; font-size: Theme.fs; }
+                        }
+                        if b.kind == "step": HorizontalLayout {
+                            spacing: 10px;
+                            Rectangle {
+                                width: 26px; height: 26px; border-radius: 13px; background: Theme.accent;
+                                Text { text: b.a; color: white; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
+                            }
+                            Text { text: b.b; wrap: word-wrap; color: Theme.text; font-size: Theme.fs; vertical-alignment: center; }
+                        }
+                        if b.kind == "note" || b.kind == "warn": Rectangle {
+                            background: b.kind == "warn" ? #FFEBEE : #E3F2FD; border-radius: 4px;
+                            min-height: nt.preferred-height + 14px;
+                            nt := Text { x: 10px; width: parent.width - 20px; text: b.a; wrap: word-wrap; color: Theme.text; font-size: Theme.fs; vertical-alignment: center; }
+                        }
+                    }
+                }
+                Text { text: "Version, author, copyright and licenses: see About."; color: Theme.muted; font-size: 12px; }
+            }
+        }
+    }
+}
+
+component BackupPage inherits Page {
+    Card {
+        x: 20px; y: 20px; width: parent.width - 40px; height: parent.height - 40px;
+        VerticalLayout {
+            padding: 16px; spacing: 10px;
+            Text { text: "Backup and restore"; font-size: 18px; font-weight: 700; color: Theme.dark; }
+            Hint { text: "A backup is a complete copy of the project file. An automatic backup is made every time the project is opened (the newest 10 are kept). "
+                       + "Manual backups and the copies made before a restore are never deleted automatically. Restoring replaces the current project content with the selected backup - "
+                       + "the current state is saved first as a 'before-restore' backup, so a restore can always be undone."; }
+            Text { text: "Backup folder: " + S.backup-folder; color: Theme.text; overflow: elide; }
+            HorizontalLayout {
+                spacing: 8px; alignment: start;
+                PButton { text: "Create backup now"; clicked => { S.backup-now(); } }
+                PButton { text: "Restore selected backup"; secondary: true; enabled: S.backup-sel >= 0; clicked => { S.backup-restore(S.backup-sel); } }
+                PButton { text: "Restore from file ..."; secondary: true; clicked => { S.backup-restore-file(); } }
+                PButton { text: "Open backup folder"; secondary: true; clicked => { S.backup-open-folder(); } }
+                PButton { text: "Refresh"; secondary: true; clicked => { S.backup-refresh(); } }
+            }
+            Rectangle {
+                height: 30px; background: Theme.primary;
+                HorizontalLayout {
+                    padding-left: 10px; spacing: 10px;
+                    Text { width: 170px; text: "Date / time"; color: white; font-weight: 700; vertical-alignment: center; }
+                    Text { width: 160px; text: "Kind"; color: white; font-weight: 700; vertical-alignment: center; }
+                    Text { width: 80px; text: "Size"; color: white; font-weight: 700; vertical-alignment: center; horizontal-alignment: right; }
+                    Text { text: "File"; color: white; font-weight: 700; vertical-alignment: center; }
+                }
+            }
+            ListView {
+                vertical-stretch: 1;
+                for b[i] in S.backups: Rectangle {
+                    height: 28px;
+                    background: i == S.backup-sel ? #BBDEFB : (bta.has-hover ? #ECEFF1 : (mod(i, 2) == 0 ? white : #FAFAFA));
+                    HorizontalLayout {
+                        padding-left: 10px; spacing: 10px;
+                        Text { width: 170px; text: b.when; color: Theme.text; vertical-alignment: center; }
+                        Text { width: 160px; text: b.kind; color: b.kind == "Manual" ? Theme.primary : Theme.text; vertical-alignment: center; }
+                        Text { width: 80px; text: b.size; color: Theme.text; vertical-alignment: center; horizontal-alignment: right; }
+                        Text { text: b.name; color: Theme.muted; vertical-alignment: center; overflow: elide; }
+                    }
+                    bta := TouchArea {
+                        clicked => { S.backup-sel = i; }
+                        double-clicked => { S.backup-sel = i; S.backup-restore(i); }
+                    }
+                }
+            }
+            if S.backups.length == 0: Text { text: "No backups yet."; color: Theme.muted; }
+        }
+    }
+}
+
+component AboutPage inherits Page {
+    Card {
+        x: 20px; y: 20px; width: parent.width - 40px; height: parent.height - 40px;
+        ScrollView {
+            x: 4px; y: 4px; width: parent.width - 8px; height: parent.height - 8px;
+            VerticalLayout {
+                padding: 20px; spacing: 10px;
+                HorizontalLayout {
+                    spacing: 18px; alignment: start;
+                    Image { source: @image-url("../assets/ssi_logo.png"); width: 90px; height: 82px; image-fit: contain; }
+                    VerticalLayout {
+                        alignment: center; spacing: 4px;
+                        Text { text: "SSI HRA - Hazard & Risk Analysis"; font-size: 22px; font-weight: 700; color: Theme.dark; }
+                        Text { text: "Version " + S.version; font-size: 14px; color: Theme.text; }
+                        Text { text: S.copyright; font-size: 13px; color: Theme.text; }
+                    }
+                }
+                Text { text: S.about-text; wrap: word-wrap; color: Theme.text; font-size: Theme.fs; }
+                Rectangle { height: 34px; background: Theme.primary; Text { x: 8px; text: "License"; color: white; font-size: 16px; font-weight: 700; vertical-alignment: center; } }
+                Text { text: S.license; wrap: word-wrap; color: Theme.text; font-size: 12px; font-family: "Consolas"; }
+                Rectangle { height: 34px; background: Theme.primary; Text { x: 8px; text: "Third-party components"; color: white; font-size: 16px; font-weight: 700; vertical-alignment: center; } }
+                Text { text: S.notices; wrap: word-wrap; color: Theme.text; font-size: 12px; font-family: "Consolas"; }
+                HorizontalLayout { alignment: start; AboutSlint { width: 260px; height: 100px; } }
+            }
+        }
+    }
+}
+
+// ------------------------------------------------------------------ main window
+export component AppWindow inherits Window {
+    title: S.has-project ? "SSI HRA - Hazard & Risk Analysis  -  " + S.project-title : "SSI HRA - Hazard & Risk Analysis";
+    icon: @image-url("../assets/app.png");
+    preferred-width: 1360px;
+    preferred-height: 820px;
+    min-width: 960px;
+    min-height: 600px;
+    background: Theme.bg;
+    default-font-size: 13px;
+    default-font-family: "Segoe UI";
+
+    property <[string]> pages: ["Dashboard", "Project", "Hazards", "Analysis", "Checks", "Risk Charts", "RC / HC", "Actions", "Risk Matrix",
+                                "Terms & Spelling", "Settings", "Backup / Restore", "Help", "About"];
+    property <[string]> icons: ["▦", "✎", "⚠", "☰", "✓", "◕", "≡", "➜", "▤", "Aa", "⚙", "⟲", "?", "ⓘ"];
+
+    if !S.has-project: WelcomeView { }
+    if S.has-project: HorizontalLayout {
+        spacing: 0;
+        // navigation
+        Rectangle {
+            width: 210px;
+            background: Theme.dark;
+            VerticalLayout {
+                HorizontalLayout { padding-left: 18px; padding-top: 14px; height: 58px; Image { source: @image-url("../assets/ssi_logo_white.png"); height: 44px; width: 48px; image-fit: contain; } Rectangle { } }
+                HorizontalLayout { padding-left: 18px; height: 34px; Text { text: "SSI HRA"; color: white; font-size: 18px; font-weight: 700; vertical-alignment: bottom; } }
+                HorizontalLayout { padding-left: 18px; height: 30px; Text { text: "Hazard & Risk Analysis"; color: #90A4AE; font-size: 11px; vertical-alignment: center; } }
+                for p[i] in pages: Rectangle {
+                    height: 38px;
+                    background: i == S.page ? #455A64 : (nta.has-hover ? #37474F : transparent);
+                    Rectangle { x: 0; width: 4px; background: i == S.page ? Theme.accent : transparent; }
+                    Text { x: 16px; width: 24px; text: icons[i]; color: i == S.page ? white : #CFD8DC; vertical-alignment: center; horizontal-alignment: center; font-size: Theme.fs; font-family: "Segoe UI Symbol"; }
+                    Text { x: 48px; text: p; color: i == S.page ? white : #CFD8DC; vertical-alignment: center; font-size: Theme.fs; }
+                    nta := TouchArea { mouse-cursor: pointer; clicked => { S.page = i; S.page-changed(i); } }
+                }
+                Rectangle { vertical-stretch: 1; }
+                Text { x: 18px; width: 180px; text: "v" + S.version + "\n" + S.copyright; color: #90A4AE; font-size: 10px; wrap: word-wrap; height: 60px; }
+            }
+        }
+        VerticalLayout {
+            // app bar
+            Rectangle {
+                height: 58px;
+                background: Theme.primary;
+                HorizontalLayout {
+                    padding-left: 24px;
+                    padding-right: 16px;
+                    spacing: 8px;
+                    Text { text: pages[S.page]; color: white; font-size: 21px; font-weight: 600; vertical-alignment: center; }
+                    Text { text: "  " + S.project-title; color: #B0BEC5; font-size: 13px; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                    VerticalLayout { alignment: center; BarButton { text: "New"; clicked => { S.new-project(); } } }
+                    VerticalLayout { alignment: center; BarButton { text: "Open"; clicked => { S.open-project(); } } }
+                    VerticalLayout { alignment: center; BarButton { text: "Import Excel"; clicked => { S.import-excel(); } } }
+                    VerticalLayout { alignment: center; BarButton { text: "Save copy as"; clicked => { S.save-copy(); } } }
+                    VerticalLayout { alignment: center; BarButton { text: "Export Excel"; clicked => { S.export-xlsx(); } } }
+                    VerticalLayout { alignment: center; BarButton { text: "Excel template v4.8"; clicked => { S.export-template(); } } }
+                    VerticalLayout { alignment: center; BarButton { text: "Word report"; clicked => { S.export-docx(); } } }
+                    VerticalLayout { alignment: center; BarButton { text: "Create PDF"; strong: true; clicked => { S.export-pdf(); } } }
+                }
+            }
+            Rectangle {
+                vertical-stretch: 1;
+                if S.page == 0: DashboardPage { }
+                if S.page == 1: ProjectPage { }
+                if S.page == 2: HazardsPage { }
+                if S.page == 3: AnalysisPage { }
+                if S.page == 4: ChecksPage { }
+                if S.page == 5: ChartsPage { }
+                if S.page == 6: RCHCPage { }
+                if S.page == 7: ActionsPage { }
+                if S.page == 8: MatrixPage { }
+                if S.page == 9: TermsPage { }
+                if S.page == 10: SettingsPage { }
+                if S.page == 11: BackupPage { }
+                if S.page == 12: HelpPage { }
+                if S.page == 13: AboutPage { }
+            }
+            // status bar
+            Rectangle {
+                height: 26px;
+                background: white;
+                Rectangle { height: 1px; y: 0; background: Theme.divider; }
+                Text { x: 12px; width: parent.width - 24px; text: S.status != "" ? S.status : S.file-path; color: Theme.muted; font-size: 11px; vertical-alignment: center; overflow: elide; }
+            }
+        }
+    }
+    // input dialog
+    if S.dlg-visible: Rectangle {
+        background: #00000060;
+        TouchArea { }
+        Card {
+            width: 560px; height: 230px;
+            VerticalLayout {
+                padding: 20px; spacing: 10px;
+                Text { text: S.dlg-title; font-size: 17px; font-weight: 700; color: Theme.dark; }
+                Text { text: S.dlg-label; color: Theme.text; }
+                dle := SuggestEdit {
+                    text: S.dlg-text; all: S.dlg-all;
+                    filter(t, a) => { return S.match-values(t, a); }
+                    committed(t) => { }
+                }
+                Rectangle { vertical-stretch: 1; }
+                HorizontalLayout {
+                    spacing: 8px; alignment: end;
+                    PButton { text: "Cancel"; secondary: true; clicked => { S.dlg-cancel(); } }
+                    PButton { text: "OK"; clicked => { S.dlg-ok(dle.text); } }
+                }
+            }
+        }
+    }
+}

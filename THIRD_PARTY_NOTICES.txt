@@ -1,0 +1,24 @@
+SSI HRA (Rust edition) - third-party components
+Updated 2026-12-03 11:30 (UTC+7)
+
+SSI HRA is licensed under the MIT License (see LICENSE). The program contains the
+following components, each under its own license:
+
+Component                  License                              Source
+-------------------------  -----------------------------------  ------------------------------------------
+Slint 1.19 (UI toolkit)    Slint Royalty-free Desktop, Mobile   https://slint.dev
+                           and Web Applications License 2.0
+                           (attribution: "Made with Slint")
+Rust standard library      MIT / Apache-2.0                     https://www.rust-lang.org
+rusqlite + SQLite          MIT / public domain                  https://github.com/rusqlite/rusqlite , https://www.sqlite.org
+calamine                   MIT                                  https://github.com/tafia/calamine
+rust_xlsxwriter            MIT / Apache-2.0                     https://github.com/jmcnamara/rust_xlsxwriter
+printpdf                   MIT                                  https://github.com/fschutt/printpdf
+rfd (file / message dialogs) MIT                                https://github.com/PolyMeilex/rfd
+serde, serde_json, regex, chrono, flate2, ttf-parser, whoami,
+zip, ab_glyph, png
+                           MIT / Apache-2.0                     https://crates.io
+pyspellchecker word list   MIT                                  https://github.com/barrust/pyspellchecker
+DejaVu Sans fonts (PDF)    Bitstream Vera / DejaVu font license https://dejavu-fonts.github.io
+
+Made with Slint - https://slint.dev

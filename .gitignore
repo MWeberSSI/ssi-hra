@@ -1,0 +1,6 @@
+/target
+/output
+*.log
+*.log.out
+/SSI HRA/
+*.hra.lock

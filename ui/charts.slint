@@ -1,0 +1,145 @@
+// SSI HRA - risk charts (bubble matrix, risk reduction histogram, small count matrix, editable matrix). Created 2026-11-30 (UTC+7).
+// Copyright (c) 2026 System Safety, Inc. - MIT License (see LICENSE).
+
+import { Theme, MCell } from "common.slint";
+
+/// severity (rows, 5 at top) x likelihood (columns); bubble area = number of risk lines
+export component BubbleChart inherits Rectangle {
+    in property <string> title;
+    in property <[MCell]> cells;          // 25 cells, row-major: s = 5..1, l = 1..5
+    in property <[string]> sev-labels;    // 5 labels, index 0 = severity 5
+    in property <[string]> lik-labels;    // 5 labels, index 0 = likelihood 1
+    in property <int> maxn: 1;
+    property <length> left: 150px;
+    property <length> top: 40px;
+    property <length> bottom: 62px;
+    property <length> cw: (root.width - left - 16px) / 5;
+    property <length> ch: (root.height - top - bottom) / 5;
+    background: white;
+    min-width: 380px;
+    min-height: 320px;
+    Text { y: 6px; width: root.width; text: root.title; horizontal-alignment: center; font-weight: 700; font-size: 15px; color: Theme.dark; }
+    for c[i] in cells: Rectangle {
+        x: left + Math.mod(i, 5) * cw;
+        y: top + floor(i / 5) * ch;
+        width: cw; height: ch;
+        background: c.bg;
+        border-width: 1px;
+        border-color: white;
+        if c.n > 0: Rectangle {
+            property <length> r: max(10px, sqrt(c.n / max(1, root.maxn)) * min(cw, ch) * 0.46);
+            x: (parent.width - 2 * r) / 2; y: (parent.height - 2 * r) / 2;
+            width: 2 * r; height: 2 * r; border-radius: r;
+            background: #37474FE0;
+            border-width: 1.5px; border-color: white;
+            Text { text: c.n; color: white; font-weight: 700; font-size: 12px; horizontal-alignment: center; vertical-alignment: center; }
+        }
+    }
+    for s[i] in sev-labels: Text {
+        x: 4px; y: top + i * ch; width: left - 12px; height: ch;
+        text: s; horizontal-alignment: right; vertical-alignment: center; wrap: word-wrap; font-size: 11px; font-weight: 600; color: Theme.dark;
+    }
+    for l[i] in lik-labels: Text {
+        x: left + i * cw; y: top + 5 * ch + 4px; width: cw; height: 34px;
+        text: l; horizontal-alignment: center; wrap: word-wrap; font-size: 11px; font-weight: 600; color: Theme.dark;
+    }
+    Text { x: left; y: root.height - 22px; width: 5 * cw; text: "Likelihood"; horizontal-alignment: center; font-weight: 700; font-size: 12px; color: Theme.dark; }
+    Text { x: 6px; y: 18px; text: "Severity"; font-weight: 700; font-size: 12px; color: Theme.dark; }
+}
+
+export component RRChart inherits Rectangle {
+    in property <[int]> values;     // 25 bins
+    in property <[string]> ticks;   // y axis tick labels (top to bottom)
+    in property <int> top-v: 1;
+    property <length> left: 52px;
+    property <length> top: 40px;
+    property <length> bottom: 50px;
+    property <length> gw: root.width - left - 16px;
+    property <length> gh: root.height - top - bottom;
+    property <length> bw: gw / max(1, values.length);
+    background: white;
+    min-height: 220px;
+    Text { y: 6px; width: root.width; text: "Risk Reduction Distribution"; horizontal-alignment: center; font-weight: 700; font-size: 15px; color: Theme.dark; }
+    for t[i] in ticks: Rectangle {
+        x: 0; y: top + i * gh / max(1, ticks.length - 1) - 8px; width: root.width; height: 16px;
+        Rectangle { x: left; y: 8px; width: gw; height: 1px; background: Theme.divider; }
+        Text { x: 0; width: left - 6px; text: t; horizontal-alignment: right; vertical-alignment: center; font-size: 11px; color: Theme.muted; }
+    }
+    for v[i] in values: Rectangle {
+        x: left + i * bw; y: top; width: bw; height: gh + 18px;
+        if v > 0: Rectangle {
+            x: bw * 0.15; width: bw * 0.7; height: gh * v / max(1, root.top-v); y: gh - self.height;
+            background: #66BB6A;
+        }
+        if v > 0: Text { y: gh - gh * v / max(1, root.top-v) - 16px; width: bw; text: v; horizontal-alignment: center; font-size: 11px; font-weight: 600; color: Theme.dark; }
+        Text { y: gh + 3px; width: bw; text: i; horizontal-alignment: center; font-size: 11px; color: Theme.muted; }
+    }
+    Text { x: left; y: root.height - 22px; width: gw; text: "Risk reduction RR (pre RPN - post RPN)"; horizontal-alignment: center; font-weight: 700; font-size: 12px; color: Theme.dark; }
+    Text { x: 6px; y: 18px; text: "Number of risk lines"; font-weight: 700; font-size: 12px; color: Theme.dark; }
+}
+
+/// small 5x5 count matrix (Dashboard)
+export component MatrixMini inherits Rectangle {
+    in property <string> title;
+    in property <[MCell]> cells;
+    property <length> left: 30px;
+    property <length> top: 46px;
+    property <length> cw: (root.width - left - 4px) / 5;
+    property <length> ch: (root.height - top - 4px) / 5;
+    min-height: 220px;
+    Text { x: 0; y: 0; height: 24px; text: root.title; font-weight: 700; font-size: 13px; color: Theme.dark; vertical-alignment: center; }
+    for l in [1, 2, 3, 4, 5]: Text { x: left + (l - 1) * cw; y: 26px; width: cw; height: 18px; text: "L" + l; horizontal-alignment: center; color: Theme.muted; font-size: 11px; font-weight: 600; }
+    for s[i] in [5, 4, 3, 2, 1]: Text { x: 0; y: top + i * ch; width: left - 4px; height: ch; text: "S" + s; horizontal-alignment: right; vertical-alignment: center; color: Theme.muted; font-size: 11px; font-weight: 600; }
+    for c[i] in cells: Rectangle {
+        x: left + Math.mod(i, 5) * cw; y: top + floor(i / 5) * ch; width: cw; height: ch;
+        background: c.bg; border-width: 1px; border-color: white;
+        Text { text: c.n > 0 ? c.n : ""; color: c.fg; font-weight: 700; font-size: 13px; horizontal-alignment: center; vertical-alignment: center; }
+    }
+}
+
+/// risk matrix (profile); editable: click a cell to pick the class
+export component MatrixGrid inherits Rectangle {
+    in property <[MCell]> cells;
+    in property <[string]> sev-labels;
+    in property <[string]> lik-labels;
+    in property <bool> editable: false;
+    in property <[string]> classes;
+    callback set-cell(int, int, string);
+    property <length> left: 170px;
+    property <length> top: 30px;
+    property <length> cw: (root.width - left - 2px) / 5;
+    property <length> ch: (root.height - top - 2px) / 5;
+    property <int> pick: -1;
+    min-height: 200px;
+    for l[i] in lik-labels: Text {
+        x: left + i * cw; y: 0; width: cw; height: top; text: l; horizontal-alignment: center; vertical-alignment: center; color: Theme.primary;
+        font-weight: 600; font-size: 12px; overflow: elide;
+    }
+    for s[i] in sev-labels: Text {
+        x: 0; y: top + i * ch; width: left - 8px; height: ch; text: s; horizontal-alignment: right; vertical-alignment: center; color: Theme.primary;
+        font-weight: 600; font-size: 12px; wrap: word-wrap;
+    }
+    for c[i] in cells: Rectangle {
+        x: left + Math.mod(i, 5) * cw; y: top + floor(i / 5) * ch; width: cw; height: ch;
+        background: c.bg; border-width: 1px; border-color: white;
+        Text { text: c.code; color: c.fg; font-weight: 700; font-size: 13px; horizontal-alignment: center; vertical-alignment: center; }
+        TouchArea { enabled: root.editable; mouse-cursor: root.editable ? pointer : default; clicked => { root.pick = i; } }
+    }
+    if pick >= 0: Rectangle {
+        x: left + Math.mod(pick, 5) * cw + cw / 4; y: top + floor(pick / 5) * ch + ch / 3; z: 10;
+        width: 110px; height: classes.length * 28px + 4px;
+        background: white; border-width: 1px; border-color: Theme.border; drop-shadow-blur: 8px; drop-shadow-color: #00000050;
+        VerticalLayout {
+            padding: 2px;
+            for k in classes: Rectangle {
+                height: 28px;
+                background: kta.has-hover ? Theme.light : white;
+                Text { text: k; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; color: Theme.text; }
+                kta := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { root.set-cell(cells[pick].s, cells[pick].l, k); root.pick = -1; }
+                }
+            }
+        }
+    }
+}
