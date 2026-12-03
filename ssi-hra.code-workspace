@@ -1,5 +1,5 @@
 {
-  // SSI HRA - VS Code workspace. Updated 2026-12-03 11:45 (UTC+7).
+  // SSI HRA - VS Code workspace. Updated 2026-12-03 12:15 (UTC+7). AI assistant: Claude (Claude Code extension, see CLAUDE.md).
   // Open with: File > Open Workspace from File... > ssi-hra.code-workspace (or double-click the file).
   // Tasks (Ctrl+Shift+B / Terminal > Run Task) and debug configurations (F5) are in .vscode/.
   "folders": [
@@ -28,6 +28,7 @@
   },
   "extensions": {
     "recommendations": [
+      "anthropic.claude-code",
       "rust-lang.rust-analyzer",
       "slint.slint",
       "vadimcn.vscode-lldb",
@@ -38,6 +39,9 @@
       "github.vscode-pull-request-github",
       "ms-vscode.powershell",
       "davidanson.vscode-markdownlint"
+    ],
+    "unwantedRecommendations": [
+      "github.copilot", "github.copilot-chat", "google.geminicodeassist", "silasnevstad.gpthelper", "sixth.sixth-ai", "warm3snow.vscode-ollama"
     ]
   }
 }

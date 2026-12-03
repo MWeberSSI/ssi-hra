@@ -1,6 +1,6 @@
 # SSI HRA – Hazard & Risk Analysis for Medical Devices
 
-*Updated 2026-12-03 11:45 (UTC+7) · Version 2.4.0*
+*Updated 2026-12-03 12:15 (UTC+7) · Version 2.4.0*
 
 **SSI HRA** is a free Windows desktop application for the **hazard and risk analysis (HRA)** of medical devices according to
 **ISO 14971:2019** and **ISO/TR 24971:2020** – including the EU MDR "as far as possible" (AFAP) interpretation. It replaces large Excel
@@ -68,8 +68,8 @@ The command-line tool `hra-cli` converts and reports without the user interface:
 ### Develop in VS Code
 
 1. Install [VS Code](https://code.visualstudio.com), [Rust](https://rustup.rs) and [Git](https://git-scm.com); clone the repository.
-2. Run `powershell -ExecutionPolicy Bypass -File tools/dev-setup.ps1` once (installs rust-src and the extensions rust-analyzer, Slint, CodeLLDB, Even Better TOML, Dependi, Error Lens, GitLens, GitHub Pull Requests, PowerShell, markdownlint).
-3. Open **`ssi-hra.code-workspace`** (File › Open Workspace from File).
+2. Run `powershell -ExecutionPolicy Bypass -File tools/dev-setup.ps1` once (installs rust-src and the extensions Claude Code, rust-analyzer, Slint, CodeLLDB, Even Better TOML, Dependi, Error Lens, GitLens, GitHub Pull Requests, PowerShell, markdownlint).
+3. Open **`ssi-hra.code-workspace`** (File › Open Workspace from File). The AI assistant of this workspace is **Claude** (Claude Code extension); project instructions for Claude are in [`CLAUDE.md`](CLAUDE.md).
 4. **F5** debugs the app (configurations: app, app with demo project, Analysis page, `hra-cli` Word report, unit tests).
    **Ctrl+Shift+B** builds; *Terminal › Run Task* offers: run, test, clippy, demo reports, release exe + installer, publish GitHub release.
 5. Slint UI files (`ui/*.slint`) have a live preview: open a `.slint` file › *Show Preview*.
@@ -94,6 +94,8 @@ The command-line tool `hra-cli` converts and reports without the user interface:
 | `installer.iss`, `build.ps1` | Inno Setup script, build script |
 | `tools/release.ps1`, `tools/dev-setup.ps1` | publish a GitHub release; developer setup |
 | `ssi-hra.code-workspace`, `.vscode/` | VS Code workspace, tasks, debug configurations |
+| `CLAUDE.md` | project instructions for Claude (AI assistant of this workspace) |
+| `docs/src/` | sources of the user guide and quick reference (Python / reportlab), screenshots |
 
 ## Disclaimer
 

@@ -14,7 +14,7 @@ if (-not $code) { Write-Error 'VS Code not found - install it from https://code.
 $cli = Get-ChildItem (Split-Path $code) -Recurse -Depth 5 -Filter cli.js -ErrorAction SilentlyContinue | Where-Object { $_.FullName -match 'resources\\app\\out\\cli\.js$' } |
        Sort-Object LastWriteTime -Descending | Select-Object -First 1 -ExpandProperty FullName
 if (-not $cli) { throw 'VS Code command line (cli.js) not found' }
-$ext = 'rust-lang.rust-analyzer', 'slint.slint', 'vadimcn.vscode-lldb', 'tamasfe.even-better-toml', 'fill-labs.dependi', 'usernamehw.errorlens',
+$ext = 'anthropic.claude-code', 'rust-lang.rust-analyzer', 'slint.slint', 'vadimcn.vscode-lldb', 'tamasfe.even-better-toml', 'fill-labs.dependi', 'usernamehw.errorlens',
        'eamodio.gitlens', 'github.vscode-pull-request-github', 'ms-vscode.powershell', 'davidanson.vscode-markdownlint'
 $env:ELECTRON_RUN_AS_NODE = '1'
 $have = & $code $cli --list-extensions 2>$null
