@@ -1,4 +1,4 @@
-# SSI HRA - developer setup: VS Code extensions + Rust components. Updated 2026-12-03 11:45 (UTC+7).
+# SSI HRA - developer setup: VS Code extensions + Rust components. Updated 2026-12-03 12:00 (UTC+7).
 # Copyright (c) 2026 System Safety, Inc. - MIT License.
 # Usage:  powershell -ExecutionPolicy Bypass -File tools/dev-setup.ps1
 $ErrorActionPreference = 'Stop'
@@ -10,7 +10,10 @@ rustup component add rust-src clippy rustfmt
 
 $code = @("$env:LOCALAPPDATA\Programs\Microsoft VS Code\Code.exe", "$env:ProgramFiles\Microsoft VS Code\Code.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
 if (-not $code) { throw 'VS Code not found - install it from https://code.visualstudio.com' }
-$cli = Join-Path (Split-Path $code) 'resources\app\out\cli.js'
+# cli.js is in resources\app\out (older VS Code) or <version-hash>\resources\app\out (newer VS Code)
+$cli = Get-ChildItem (Split-Path $code) -Recurse -Depth 5 -Filter cli.js -ErrorAction SilentlyContinue | Where-Object { $_.FullName -match 'resources\\app\\out\\cli\.js$' } |
+       Sort-Object LastWriteTime -Descending | Select-Object -First 1 -ExpandProperty FullName
+if (-not $cli) { throw 'VS Code command line (cli.js) not found' }
 $ext = 'rust-lang.rust-analyzer', 'slint.slint', 'vadimcn.vscode-lldb', 'tamasfe.even-better-toml', 'fill-labs.dependi', 'usernamehw.errorlens',
        'eamodio.gitlens', 'github.vscode-pull-request-github', 'ms-vscode.powershell', 'davidanson.vscode-markdownlint'
 $env:ELECTRON_RUN_AS_NODE = '1'
