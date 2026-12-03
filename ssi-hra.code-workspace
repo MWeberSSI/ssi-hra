@@ -1,0 +1,43 @@
+{
+  // SSI HRA - VS Code workspace. Updated 2026-12-03 11:45 (UTC+7).
+  // Open with: File > Open Workspace from File... > ssi-hra.code-workspace (or double-click the file).
+  // Tasks (Ctrl+Shift+B / Terminal > Run Task) and debug configurations (F5) are in .vscode/.
+  "folders": [
+    { "name": "SSI HRA", "path": "." }
+  ],
+  "settings": {
+    "rust-analyzer.check.command": "clippy",
+    "rust-analyzer.cargo.features": [],
+    "rust-analyzer.lens.enable": true,
+    "rust-analyzer.inlayHints.typeHints.enable": false,
+    "rust-analyzer.inlayHints.parameterHints.enable": false,
+    "slint.preview.style": "material",
+    "[rust]": { "editor.formatOnSave": false, "editor.defaultFormatter": "rust-lang.rust-analyzer" },
+    "[slint]": { "editor.formatOnSave": false },
+    "editor.rulers": [160],
+    "files.associations": { "*.iss": "ini", "*.hra": "plaintext" },
+    "files.exclude": { "target": true, "output": true, "**/*.log": true, "**/*.log.out": true },
+    "search.exclude": { "target": true, "output": true, "Cargo.lock": true, "assets/en.json.gz": true },
+    "files.watcherExclude": { "**/target/**": true, "**/output/**": true },
+    "git.autofetch": true,
+    "git.enableSmartCommit": true,
+    "git.postCommitCommand": "push",
+    "terminal.integrated.defaultProfile.windows": "PowerShell",
+    "lldb.launch.sourceLanguages": ["rust"],
+    "errorLens.enabledDiagnosticLevels": ["error", "warning"]
+  },
+  "extensions": {
+    "recommendations": [
+      "rust-lang.rust-analyzer",
+      "slint.slint",
+      "vadimcn.vscode-lldb",
+      "tamasfe.even-better-toml",
+      "fill-labs.dependi",
+      "usernamehw.errorlens",
+      "eamodio.gitlens",
+      "github.vscode-pull-request-github",
+      "ms-vscode.powershell",
+      "davidanson.vscode-markdownlint"
+    ]
+  }
+}

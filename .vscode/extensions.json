@@ -1,0 +1,4 @@
+{
+  "recommendations": ["rust-lang.rust-analyzer", "slint.slint", "vadimcn.vscode-lldb", "tamasfe.even-better-toml", "fill-labs.dependi",
+                      "usernamehw.errorlens", "eamodio.gitlens", "github.vscode-pull-request-github", "ms-vscode.powershell", "davidanson.vscode-markdownlint"]
+}

@@ -1,8 +1,15 @@
 {
+  // SSI HRA - debug configurations (CodeLLDB). Updated 2026-12-03 11:45 (UTC+7).
   "version": "0.2.0",
   "configurations": [
-    { "type": "lldb", "request": "launch", "name": "Debug SSI HRA", "cargo": { "args": ["build", "--bin=ssi-hra"] }, "args": [], "cwd": "${workspaceFolder}" },
-    { "type": "lldb", "request": "launch", "name": "Debug SSI HRA (open demo project)", "cargo": { "args": ["build", "--bin=ssi-hra"] },
-      "args": ["${workspaceFolder}/demo/Demo_Infusion_Pump.hra"], "cwd": "${workspaceFolder}" }
+    { "type": "lldb", "request": "launch", "name": "Debug SSI HRA", "cargo": { "args": ["build", "--bin=ssi-hra"] }, "args": [], "cwd": "${workspaceFolder}", "sourceLanguages": ["rust"] },
+    { "type": "lldb", "request": "launch", "name": "Debug SSI HRA (demo project)", "cargo": { "args": ["build", "--bin=ssi-hra"] },
+      "args": ["${workspaceFolder}/demo/Demo_Infusion_Pump.hra"], "cwd": "${workspaceFolder}", "sourceLanguages": ["rust"] },
+    { "type": "lldb", "request": "launch", "name": "Debug SSI HRA (demo, page Analysis)", "cargo": { "args": ["build", "--bin=ssi-hra"] },
+      "args": ["${workspaceFolder}/demo/Demo_Infusion_Pump.hra"], "env": { "HRA_PAGE": "3", "HRA_LINE": "1" }, "cwd": "${workspaceFolder}", "sourceLanguages": ["rust"] },
+    { "type": "lldb", "request": "launch", "name": "Debug hra-cli (Word report of demo)", "cargo": { "args": ["build", "--bin=hra-cli"] },
+      "args": ["docx", "${workspaceFolder}/demo/Demo_Infusion_Pump.hra", "${workspaceFolder}/output/demo.docx"], "cwd": "${workspaceFolder}", "sourceLanguages": ["rust"] },
+    { "type": "lldb", "request": "launch", "name": "Debug unit tests", "cargo": { "args": ["test", "--no-run", "--lib"], "filter": { "kind": "lib" } },
+      "args": [], "cwd": "${workspaceFolder}", "sourceLanguages": ["rust"] }
   ]
 }

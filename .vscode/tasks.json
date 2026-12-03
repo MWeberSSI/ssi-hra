@@ -1,8 +1,17 @@
 {
+  // SSI HRA - build / run / test / report / release tasks. Updated 2026-12-03 11:45 (UTC+7).
   "version": "2.0.0",
   "tasks": [
-    { "label": "cargo build", "type": "shell", "command": "cargo build --bin ssi-hra", "group": { "kind": "build", "isDefault": true }, "problemMatcher": ["$rustc"] },
-    { "label": "cargo run", "type": "shell", "command": "cargo run --bin ssi-hra", "problemMatcher": ["$rustc"] },
-    { "label": "release + installer", "type": "shell", "command": "powershell -ExecutionPolicy Bypass -File build.ps1", "problemMatcher": [] }
+    { "label": "Build (debug)", "type": "shell", "command": "cargo build --bins", "group": { "kind": "build", "isDefault": true }, "problemMatcher": ["$rustc"] },
+    { "label": "Run SSI HRA", "type": "shell", "command": "cargo run --bin ssi-hra", "problemMatcher": ["$rustc"] },
+    { "label": "Run SSI HRA with demo project", "type": "shell", "command": "cargo run --bin ssi-hra -- demo/Demo_Infusion_Pump.hra", "problemMatcher": ["$rustc"] },
+    { "label": "Test (cargo test)", "type": "shell", "command": "cargo test", "group": { "kind": "test", "isDefault": true }, "problemMatcher": ["$rustc"] },
+    { "label": "Lint (clippy)", "type": "shell", "command": "cargo clippy --bins --lib", "problemMatcher": ["$rustc"] },
+    { "label": "Demo reports (PDF, Word, Excel, template)", "type": "shell",
+      "command": "New-Item -ItemType Directory -Force output/demo | Out-Null; cargo run --bin hra-cli -- pdf demo/Demo_Infusion_Pump.hra output/demo/demo.pdf; cargo run --bin hra-cli -- docx demo/Demo_Infusion_Pump.hra output/demo/demo.docx; cargo run --bin hra-cli -- xlsx demo/Demo_Infusion_Pump.hra output/demo/demo.xlsx; cargo run --bin hra-cli -- template demo/Demo_Infusion_Pump.hra output/demo/demo_template.xlsm; explorer output\\demo",
+      "problemMatcher": ["$rustc"] },
+    { "label": "Release exe + installer (build.ps1)", "type": "shell", "command": "powershell -ExecutionPolicy Bypass -File build.ps1", "problemMatcher": [] },
+    { "label": "Publish GitHub release (tools/release.ps1)", "type": "shell", "command": "powershell -ExecutionPolicy Bypass -File tools/release.ps1", "problemMatcher": [] },
+    { "label": "Dev setup (extensions, rust-src)", "type": "shell", "command": "powershell -ExecutionPolicy Bypass -File tools/dev-setup.ps1", "problemMatcher": [] }
   ]
 }
