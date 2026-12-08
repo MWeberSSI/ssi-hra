@@ -1,9 +1,36 @@
 //! SSI HRA - export of the complete HRA report as an MS Word document (.docx). Created 2026-12-01 (UTC+7).
 //! Outline, format and statistics follow the classic HRA report template: cover page, revision record, signatures,
 //! table of contents, chapters 1-21, risk metrics tables and native Word charts (bubble charts on the risk matrix,
+//! Updated 2026-12-08 16:30 (UTC+7) - commented in detail.
 //! risk reduction bar chart). Project-specific text that the program does not hold is left as yellow placeholders.
 //! Copyright (c) 2026 System Safety, Inc. - MIT License (see LICENSE).
 
+//!
+//! # How a .docx file is made without Word (for beginners)
+//!
+//! A Word file is a ZIP archive of XML files ("Office Open XML"). The important parts:
+//!
+//! ```text
+//! [Content_Types].xml          which file has which type
+//! _rels/.rels                  points to word/document.xml and the document properties
+//! word/document.xml            the text: paragraphs <w:p>, runs <w:r> (text pieces with one format), tables <w:tbl>
+//! word/_rels/document.xml.rels ids (rIdImg1, rIdChart1, ...) -> images, charts, headers, footers
+//! word/styles.xml              paragraph styles (Heading1..4 with automatic numbering, TableText, Caption ...)
+//! word/numbering.xml           chapter numbering 1 / 1.1 / 1.1.1 and the bullet list
+//! word/header1.xml, footer1.xml   page header (logo, title, doc no., "Page x of y") and footer; *2 = first page
+//! word/media/*.png             logo and chart backgrounds
+//! word/charts/chartN.xml       native Word charts (editable in Word) with their data inside
+//! ```
+//!
+//! This module writes all of these as text: `Doc` collects the body XML with small helpers (paragraph, heading,
+//! bullet, placeholder, image, chart), `T` builds tables (column widths, header rows repeated on each page, merged
+//! cells), and `export_docx` writes the chapters and finally the ZIP package.
+//!
+//! Units: Word measures page sizes and table widths in **twips** (1/20 pt = 1/1440 inch), font sizes in **half points**
+//! (22 = 11 pt), and drawings in **EMU** (914400 per inch, so 635 EMU per twip).
+//!
+//! The table of contents is a Word field; Word fills it when the user chooses "Update field" (settings.xml also asks
+//! Word to update fields on opening).
 use crate::db::{Db, Row};
 use crate::logic::{self, Flat};
 use crate::p;
@@ -11,10 +38,12 @@ use crate::report;
 use std::collections::HashMap;
 use std::io::Write;
 
+// Logo for the cover page and header; the bold DejaVu font is used to draw the class codes into the risk-matrix image.
 static LOGO: &[u8] = include_bytes!("../assets/ssi_logo.png");
 static FONT_B: &[u8] = include_bytes!("../assets/DejaVuSans-Bold.ttf");
 
 // page geometry (A4, margins like the template) in twips
+// A4 width 210 mm = 11906 twips; left / right margin 1.25 / 1 inch; TEXT_W = usable text width.
 const PAGE_W: i64 = 11906;
 const MARG_L: i64 = 1800;
 const MARG_R: i64 = 1440;
@@ -22,11 +51,13 @@ const TEXT_W: i64 = PAGE_W - MARG_L - MARG_R; // 8666
 const EMU_PER_TWIP: i64 = 635;
 
 // template colours
+// Header fill colours of the template: yellow (risk control block), grey-blue, light green (pre-mitigation), blue.
 const YELLOW_HD: &str = "FFD966";
 const GREY_HD: &str = "D9E1F2";
 const GREEN_HD: &str = "E2EFDA";
 const BLUE_HD: &str = "4472C4";
 
+/// Cell fill colour of a risk class in the Word report (the classic template colours: red, orange, yellow, green).
 pub fn class_fill(code: &str) -> Option<&'static str> {
     match code {
         "IT" => Some("FF0000"),
@@ -37,12 +68,14 @@ pub fn class_fill(code: &str) -> Option<&'static str> {
     }
 }
 
+/// Escapes & < > " for XML text and attributes.
 fn esc(s: &str) -> String {
     s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
 }
 
 // ------------------------------------------------------------------ runs and paragraphs
 #[derive(Clone, Default)]
+/// Character format of a run: bold, italic, underline, strike-through, size in half points, colour (hex), yellow highlight.
 struct F {
     b: bool,
     i: bool,
@@ -53,6 +86,7 @@ struct F {
     hl: bool,
 }
 
+/// One or more runs for text `t` with format `f`; line breaks in the text become `<w:br/>` (a line break in the same paragraph).
 fn run(t: &str, f: &F) -> String {
     let mut pr = String::new();
     if f.b { pr.push_str("<w:b/>"); }
@@ -71,6 +105,7 @@ fn run(t: &str, f: &F) -> String {
     out
 }
 
+/// Paragraph properties: style id, alignment (left / center / right / both) and any extra XML (e.g. page break before).
 fn ppr(style: &str, jc: Option<&str>, extra: &str) -> String {
     let mut s = String::new();
     if !style.is_empty() { s.push_str(&format!("<w:pStyle w:val=\"{style}\"/>")); }
@@ -79,6 +114,9 @@ fn ppr(style: &str, jc: Option<&str>, extra: &str) -> String {
     if s.is_empty() { String::new() } else { format!("<w:pPr>{s}</w:pPr>") }
 }
 
+/// The document being built: `body` = XML of all paragraphs and tables; `charts` = chart XML parts and their optional
+/// background images (risk matrix); `images` = PNG files referenced as rIdImg1, rIdImg2 ...; `docpr` = running id that
+/// every drawing object in Word must have (unique).
 struct Doc {
     body: String,
     charts: Vec<String>,
@@ -88,6 +126,8 @@ struct Doc {
 }
 
 impl Doc {
+    // Body helpers: raw XML, plain paragraph, formatted paragraph, heading of level 2-4, chapter heading (new page),
+    // bullet item / list, empty paragraph, centred caption.
     fn raw(&mut self, x: &str) { self.body.push_str(x); }
     fn p(&mut self, t: &str) { self.body.push_str(&format!("<w:p>{}</w:p>", run(t, &F::default()))); }
     fn pf(&mut self, t: &str, f: F) { self.body.push_str(&format!("<w:p>{}</w:p>", run(t, &f))); }
@@ -116,8 +156,10 @@ impl Doc {
             for x in items { self.p(&x); }
         }
     }
+    /// Hard page break.
     fn page_break(&mut self) { self.body.push_str("<w:p><w:r><w:br w:type=\"page\"/></w:r></w:p>"); }
 
+    /// Inserts a PNG image `w_twips` wide (height from the image proportions), aligned left / center / right.
     fn image(&mut self, png: &[u8], w_twips: i64, align: &str) {
         let (pw, ph) = png_size(png);
         let cx = w_twips * EMU_PER_TWIP;
@@ -128,6 +170,7 @@ impl Doc {
         let id = self.docpr;
         self.body.push_str(&format!("<w:p>{}<w:r>{}</w:r></w:p>", ppr("", Some(align), ""), inline_pic(&rid, cx, cy, id)));
     }
+    /// Inserts a native Word chart (chart XML part) of the given size; `bg` = optional background picture of the plot area.
     fn chart(&mut self, xml: String, bg: Option<Vec<u8>>, w_twips: i64, h_twips: i64) {
         self.charts.push(xml);
         self.chart_imgs.push(bg);
@@ -143,6 +186,7 @@ impl Doc {
     }
 }
 
+/// DrawingML XML of an inline picture: relationship id, size in EMU and unique drawing id.
 fn inline_pic(rid: &str, cx: i64, cy: i64, id: u32) -> String {
     format!("<w:drawing><wp:inline distT=\"0\" distB=\"0\" distL=\"0\" distR=\"0\"><wp:extent cx=\"{cx}\" cy=\"{cy}\"/><wp:effectExtent l=\"0\" t=\"0\" r=\"0\" b=\"0\"/>\
         <wp:docPr id=\"{id}\" name=\"Picture {id}\"/><wp:cNvGraphicFramePr><a:graphicFrameLocks xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" noChangeAspect=\"1\"/></wp:cNvGraphicFramePr>\
@@ -152,6 +196,7 @@ fn inline_pic(rid: &str, cx: i64, cy: i64, id: u32) -> String {
         <a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing>")
 }
 
+/// Width and height of a PNG, read from its IHDR header (bytes 16-23, big-endian).
 fn png_size(png: &[u8]) -> (u32, u32) {
     if png.len() > 24 {
         let w = u32::from_be_bytes([png[16], png[17], png[18], png[19]]);
@@ -164,6 +209,8 @@ fn png_size(png: &[u8]) -> (u32, u32) {
 
 // ------------------------------------------------------------------ tables
 #[derive(Clone, Default)]
+/// One table cell: text `t` with format `f`, fill colour, `span` = columns covered, `vm` = vertical merge (0 none,
+/// 1 = first cell of a merged block, 2 = continuation - shown empty), alignment `jc`, or several paragraphs in `lines`.
 struct C {
     t: String,
     f: F,
@@ -174,10 +221,13 @@ struct C {
     lines: Vec<(String, F)>, // optional multi-paragraph content
 }
 
+// Cell constructors: plain, bold, header (bold, centred, filled).
 fn c(t: impl Into<String>) -> C { C { t: t.into(), span: 1, ..Default::default() } }
 fn cb(t: impl Into<String>) -> C { C { f: F { b: true, ..Default::default() }, ..c(t) } }
 fn hd(t: impl Into<String>, fill: &str) -> C { C { fill: Some(fill.into()), jc: Some("center"), ..cb(t) } }
 
+/// A table: column widths in twips, rows of cells, number of header rows (repeated on every page), font size (half points),
+/// indent (negative = into the left margin, for the wide analysis table) and border colour.
 struct T {
     widths: Vec<i64>,
     rows: Vec<Vec<C>>,
@@ -188,7 +238,11 @@ struct T {
 }
 
 impl T {
+    /// Empty table with black borders.
     fn new(widths: &[i64], sz: u32) -> T { T { widths: widths.to_vec(), rows: vec![], header_rows: 0, sz, indent: 0, border: "000000" } }
+    /// The table as WordprocessingML: fixed layout with the given grid, rows that never split across pages
+    /// (`cantSplit`), header rows marked `tblHeader`, cells with width / span / merge / fill. A tiny empty paragraph follows,
+    /// because Word needs a paragraph between two tables.
     fn xml(&self) -> String {
         let tw: i64 = self.widths.iter().sum();
         let b = self.border;
@@ -243,6 +297,7 @@ fn widths(rel: &[f64], total: i64) -> Vec<i64> {
     rel.iter().map(|x| (x / sum * total as f64).round() as i64).collect()
 }
 
+/// Number with 2 decimals, "-" for None (statistics tables).
 fn fmt2(v: Option<f64>) -> String { v.map(|x| format!("{x:.2}")).unwrap_or_else(|| "-".into()) }
 
 /// small two-column statistics table like the template (label | value)
@@ -256,6 +311,9 @@ fn stat_table(d: &mut Doc, rows: &[(&str, String)]) {
 }
 
 // ------------------------------------------------------------------ risk matrix background image (PNG)
+/// Draws the active risk matrix as a 1000 x 600 pixel PNG: 5 x 5 coloured cells with white borders and the class code
+/// in each cell (glyphs rendered with ab_glyph and blended in dark grey). It is the background of the bubble charts, so
+/// the bubbles appear on top of the matrix like in the Excel template.
 fn matrix_png(mx: &logic::Matrix) -> Vec<u8> {
     use ab_glyph::{Font, FontRef, PxScale, ScaleFont};
     let (w, h) = (1000usize, 600usize);
@@ -304,6 +362,7 @@ fn matrix_png(mx: &logic::Matrix) -> Vec<u8> {
             }
         }
     }
+    // Encode the raw RGB pixels as PNG.
     let mut out = vec![];
     {
         let mut enc = png::Encoder::new(&mut out, w as u32, h as u32);
@@ -317,13 +376,16 @@ fn matrix_png(mx: &logic::Matrix) -> Vec<u8> {
 }
 
 // ------------------------------------------------------------------ native Word charts
+/// Text properties of chart axes / legend: 10 pt Arial, black.
 const AX_TXT: &str = "<c:txPr><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz=\"1000\" b=\"0\"><a:solidFill><a:srgbClr val=\"000000\"/></a:solidFill><a:latin typeface=\"Arial\"/></a:defRPr></a:pPr><a:endParaRPr lang=\"en-US\"/></a:p></c:txPr>";
 
+/// Chart title / axis title text (size in 1/100 pt).
 fn rich(t: &str, sz: u32, b: bool) -> String {
     format!("<c:tx><c:rich><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz=\"{sz}\" b=\"{}\"><a:solidFill><a:srgbClr val=\"000000\"/></a:solidFill><a:latin typeface=\"Arial\"/></a:defRPr></a:pPr><a:r><a:rPr lang=\"en-US\" sz=\"{sz}\" b=\"{}\"/><a:t>{}</a:t></a:r></a:p></c:rich></c:tx>",
             if b { 1 } else { 0 }, if b { 1 } else { 0 }, esc(t))
 }
 
+/// Literal number list of a chart series (the chart has its own data - no embedded Excel sheet needed).
 fn num_cache(vals: &[f64]) -> String {
     let mut s = format!("<c:numLit><c:formatCode>General</c:formatCode><c:ptCount val=\"{}\"/>", vals.len());
     for (i, v) in vals.iter().enumerate() { s.push_str(&format!("<c:pt idx=\"{i}\"><c:v>{v}</c:v></c:pt>")); }
@@ -331,12 +393,14 @@ fn num_cache(vals: &[f64]) -> String {
     s
 }
 
+/// XML declaration and the opening chartSpace element with the namespaces.
 fn chart_head() -> &'static str {
     "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<c:chartSpace xmlns:c=\"http://schemas.openxmlformats.org/drawingml/2006/chart\" xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\"><c:date1904 val=\"0\"/><c:lang val=\"en-US\"/><c:roundedCorners val=\"0\"/>"
 }
 
 /// bubble chart "Unmitigated / Mitigated Risk Distribution" (x = likelihood, y = severity, background = risk matrix)
 fn bubble_chart_xml(title: &str, counts: &HashMap<(i64, i64), usize>, color: &str) -> String {
+    // One bubble per matrix cell at its centre (l - 0.5, s - 0.5); size = count, area-proportional (sizeRepresents=area).
     let (mut xs, mut ys, mut sz) = (vec![], vec![], vec![]);
     for s in 1..=5i64 {
         for l in 1..=5i64 {
@@ -365,6 +429,7 @@ fn bubble_chart_xml(title: &str, counts: &HashMap<(i64, i64), usize>, color: &st
 
 /// column chart "Risk Reduction Distribution" with data table, like the template
 fn rr_chart_xml(vals: &[usize]) -> String {
+    // Show RR 0..n where n covers the last non-zero value but at least 14 categories.
     let n = vals.iter().rposition(|x| *x > 0).map(|i| i + 1).unwrap_or(1).max(14).min(vals.len());
     let cats: Vec<String> = (0..n).map(|i| i.to_string()).collect();
     let mut cat = format!("<c:strLit><c:ptCount val=\"{n}\"/>");
@@ -387,6 +452,7 @@ fn rr_chart_xml(vals: &[usize]) -> String {
 }
 
 // ------------------------------------------------------------------ package parts
+/// styles.xml: Calibri 11 pt body text, Arial bold numbered headings 1-4, TOC levels, caption, list, table text, header, footer.
 fn styles_xml() -> String {
     let h = |id: &str, name: &str, lvl: u8, sz: u32, u: bool, before: u32, after: u32| format!(
         "<w:style w:type=\"paragraph\" w:styleId=\"{id}\"><w:name w:val=\"{name}\"/><w:basedOn w:val=\"Normal\"/><w:next w:val=\"Normal\"/><w:qFormat/>\
@@ -413,6 +479,7 @@ fn styles_xml() -> String {
         h("Heading3", "heading 3", 2, 20, false, 160, 60), h("Heading4", "heading 4", 3, 20, false, 120, 60))
 }
 
+/// numbering.xml: list 1 = multi-level chapter numbering (1, 1.1, 1.1.1, 1.1.1.1) tied to Heading1-4; list 2 = bullets.
 fn numbering_xml() -> String {
     let mut lv = String::new();
     let fmts = ["%1", "%1.%2", "%1.%2.%3", "%1.%2.%3.%4"];
@@ -428,16 +495,20 @@ fn numbering_xml() -> String {
         <w:num w:numId=\"1\"><w:abstractNumId w:val=\"0\"/></w:num><w:num w:numId=\"2\"><w:abstractNumId w:val=\"1\"/></w:num></w:numbering>")
 }
 
+/// settings.xml: asks Word to update fields (table of contents, page numbers) when the document is opened.
 fn settings_xml() -> &'static str {
     "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<w:settings xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:updateFields w:val=\"true\"/><w:defaultTabStop w:val=\"720\"/><w:characterSpacingControl w:val=\"doNotCompress\"/><w:compat><w:compatSetting w:name=\"compatibilityMode\" w:uri=\"http://schemas.microsoft.com/office/word\" w:val=\"15\"/></w:compat></w:settings>"
 }
 
+/// Namespaces used in document, header and footer XML.
 const NS: &str = "xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\" xmlns:wp=\"http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing\" xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:pic=\"http://schemas.openxmlformats.org/drawingml/2006/picture\"";
 
+/// A Word field (e.g. PAGE, NUMPAGES) with the text shown until Word updates it.
 fn fld(instr: &str, shown: &str) -> String {
     format!("<w:r><w:fldChar w:fldCharType=\"begin\"/></w:r><w:r><w:instrText xml:space=\"preserve\"> {instr} </w:instrText></w:r><w:r><w:fldChar w:fldCharType=\"separate\"/></w:r><w:r><w:t>{shown}</w:t></w:r><w:r><w:fldChar w:fldCharType=\"end\"/></w:r>")
 }
 
+/// Page header: a borderless 3-column table - logo | document title | "doc no., Rev. x" and "Page n of m".
 fn header_xml(title: &str, doc_no: &str, rev: &str) -> String {
     let logo = inline_pic("rIdLogo", 380 * EMU_PER_TWIP, 345 * EMU_PER_TWIP, 9001);
     let nob = "<w:tcBorders><w:top w:val=\"nil\"/><w:left w:val=\"nil\"/><w:bottom w:val=\"nil\"/><w:right w:val=\"nil\"/></w:tcBorders>";
@@ -453,19 +524,27 @@ fn header_xml(title: &str, doc_no: &str, rev: &str) -> String {
         run("Page ", &F::default()), fld("PAGE", "1"), run(" of ", &F::default()), fld("NUMPAGES", "1"))
 }
 
+/// Footer of the following pages: left text, tab, right text (right tab stop at the text width).
 fn footer_xml(left: &str, right: &str) -> String {
     format!("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<w:ftr {NS}><w:p><w:pPr><w:pStyle w:val=\"Footer\"/></w:pPr>{}<w:r><w:tab/></w:r>{}</w:p></w:ftr>",
             run(left, &F::default()), run(right, &F::default()))
 }
 
+/// Footer of the cover page.
 fn footer_first_xml() -> String {
     format!("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<w:ftr {NS}><w:p><w:pPr><w:pStyle w:val=\"Footer\"/><w:jc w:val=\"center\"/></w:pPr>{}</w:p></w:ftr>",
             run("Unauthorized reproduction or distribution prohibited.", &F { b: true, ..Default::default() }))
 }
 
 // ------------------------------------------------------------------ the report
+/// The value, or a placeholder text if it is empty.
 fn s_or(v: String, ph: &str) -> String { if v.trim().is_empty() { ph.to_string() } else { v } }
 
+/// Writes the complete HRA report as a Word document to `path`.
+///
+/// All data is read once at the start (dashboard figures, flat analysis rows, risk lines, scales). Text the program does
+/// not hold (system description, responsibilities, risk-benefit discussion ...) is written as a yellow, italic
+/// placeholder in square brackets with empty lines below, so the author sees what still has to be filled in Word.
 pub fn export_docx(db: &Db, path: &str) -> Result<(), String> {
     let mut d = Doc { body: String::new(), charts: vec![], chart_imgs: vec![], images: vec![], docpr: 0 };
     let device = s_or(db.meta("device"), "[Device]");
@@ -484,6 +563,7 @@ pub fn export_docx(db: &Db, path: &str) -> Result<(), String> {
     // ================================================================ cover page
     d.image(LOGO, 1900, "left");
     for _ in 0..3 { d.empty(); }
+    // Cover: borderless table with document number, revision, title and author (underlined values or blanks to fill).
     let mut t = T::new(&[2700, 3300, 1100, 1566], 22);
     t.border = "FFFFFF";
     let ul = |v: String| C { lines: vec![(v, F { u: true, ..Default::default() })], ..c("") };
@@ -511,6 +591,7 @@ pub fn export_docx(db: &Db, path: &str) -> Result<(), String> {
     d.raw(&t.xml());
     d.empty();
     d.raw(&format!("<w:p>{}{}</w:p>", ppr("", Some("center"), ""), run("Status", &F::default())));
+    // Signature table: author / reviewer / approvers with empty date, function and signature cells.
     let mut t = T::new(&[1500, 2300, 1300, 1600, 1966], 20);
     t.rows.push(vec![C { fill: Some("D9E1F2".into()), ..c("") }, hd("Name", "D9E1F2"), hd("Date", "D9E1F2"), hd("Function", "D9E1F2"), hd("Signature", "D9E1F2")]);
     let rows = [("Author", db.meta("prepared")), ("Reviewer", String::new()), ("Approver", db.meta("approved")), ("Approver", String::new()), ("Approver", String::new())];
@@ -852,6 +933,9 @@ pub fn export_docx(db: &Db, path: &str) -> Result<(), String> {
     d.raw(&t.xml());
     d.p("If multiple mitigations for the same hazard cause are employed, the combined risk reduction of the bundle is estimated.");
     // analysis table (template layout)
+    // The analysis table has 20 columns and is wider than the text (10200 twips, shifted 900 twips into the left margin).
+    // Two header rows: the four left headers are merged vertically (vm 1/2) across both rows. In the body, hazard,
+    // cause and per-line values are merged vertically while they repeat, so each appears once like in the template.
     let rel = [1.1, 0.78, 0.26, 1.0, 1.0, 0.75, 0.26, 0.4, 0.5, 0.26, 0.34, 1.6, 0.36, 0.75, 0.32, 0.48, 0.5, 0.34, 0.4, 0.4];
     let w = widths(&rel, 10200);
     let mut t = T::new(&w, 11);
@@ -890,6 +974,7 @@ pub fn export_docx(db: &Db, path: &str) -> Result<(), String> {
     }
     d.raw(&t.xml());
     // bundle rationales
+    // Bundle notes explain why several measures together reduce the likelihood (combined rating).
     let notes: Vec<String> = lines.iter().filter(|l| !l.bundle_note.trim().is_empty())
         .map(|l| format!("{} / {} / {}: {}", l.hid, l.cause, l.source, l.bundle_note.trim())).collect();
     if !notes.is_empty() {
@@ -950,6 +1035,7 @@ pub fn export_docx(db: &Db, path: &str) -> Result<(), String> {
 
     // ================================================================ 14 RISK CLUSTER METRICS
     d.h1("RISK CLUSTER METRICS");
+    // Charts: the same matrix picture is the background of both bubble charts (pre: blue, post: green bubbles).
     let bg = matrix_png(&mx);
     d.h(2, "Pre-mitigation Risk Allocation");
     d.chart(bubble_chart_xml("Unmitigated Risk Distribution", &logic::matrix_counts(db, true), "5B9BD5"), Some(bg.clone()), 7600, 4400);
@@ -1048,12 +1134,14 @@ pub fn export_docx(db: &Db, path: &str) -> Result<(), String> {
     d.ph("List attachments, e.g. checklist 'Risk management evaluation for ME equipment and ME systems' (IEC 60601-1), EMC risk evaluation (IEC 60601-1-2), usability risk analysis, biological risk assessment", 3);
 
     // section properties
+    // Section properties: A4 portrait, margins, header / footer references; titlePg = different first page (cover).
     d.raw(&format!("<w:sectPr><w:headerReference w:type=\"default\" r:id=\"rIdHdr\"/><w:headerReference w:type=\"first\" r:id=\"rIdHdrFirst\"/>\
         <w:footerReference w:type=\"default\" r:id=\"rIdFtr\"/><w:footerReference w:type=\"first\" r:id=\"rIdFtrFirst\"/>\
         <w:pgSz w:w=\"{PAGE_W}\" w:h=\"16838\" w:code=\"9\"/><w:pgMar w:top=\"1296\" w:right=\"{MARG_R}\" w:bottom=\"1296\" w:left=\"{MARG_L}\" w:header=\"720\" w:footer=\"720\" w:gutter=\"0\"/>\
         <w:cols w:space=\"720\"/><w:titlePg/></w:sectPr>"));
 
     // ================================================================ write the package
+    // Build the package parts: relationships for every image and chart, content types, document properties.
     let company = if customer.trim().is_empty() { "[Company]".to_string() } else { customer.clone() };
     let doc_xml = format!("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<w:document {NS}><w:body>{}</w:body></w:document>", d.body);
     let mut rels = String::from("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">\
@@ -1100,6 +1188,7 @@ pub fn export_docx(db: &Db, path: &str) -> Result<(), String> {
     let hdr_rels = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rIdLogo\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/image\" Target=\"media/logo.png\"/></Relationships>";
     let empty_hdr = format!("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<w:hdr {NS}><w:p><w:pPr><w:pStyle w:val=\"Header\"/></w:pPr></w:p></w:hdr>");
 
+    // Write all parts into the ZIP file. Each chart gets its own relationship file (for the background picture).
     let file = std::fs::File::create(path).map_err(|e| format!("{path}: {e}"))?;
     let mut z = zip::ZipWriter::new(file);
     let opt = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);

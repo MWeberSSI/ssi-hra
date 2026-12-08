@@ -1,15 +1,47 @@
 //! SSI HRA - calculations (risk, checks, statistics, lists). Created 2026-11-30 (UTC+7).
+//! Updated 2026-12-08 16:30 (UTC+7) - commented in detail.
 //! Copyright (c) 2026 System Safety, Inc. - MIT License (see LICENSE).
 
+//!
+//! # The risk logic - the heart of the program
+//!
+//! Every screen and every export gets its numbers from here, so a rule change belongs in this file only.
+//!
+//! ## Data model in one picture
+//!
+//! ```text
+//! Hazard (hazardous situation, harm, severity S)          H-1, H-2 ... = position in the hazard list
+//!   └─ Risk line  (hazard cause + technical source,         one row of the Analysis page
+//!   │              likelihood before L_pre, after L_post)
+//!   │     └─ Control (risk control measure, MS, allocation, verification, ...)   0..n per line
+//! ```
+//!
+//! ## Rules (ISO 14971 style, same as the Excel template)
+//!
+//! * **RPN** (risk priority number) = severity x likelihood, before and after risk control (1..25).
+//! * **Risk class** = the cell (S, L) of the *active risk profile* matrix: IT, ALARP, AFAP or BA. Under the
+//!   **EU MDR** basis ALARP and BA are evaluated as AFAP (`effective`) - every risk must be reduced as far as possible.
+//! * **RR** (risk reduction) = RPN before - RPN after.
+//! * **Severity after control** (`post_s`, 2.4) normally equals the hazard severity; it is used only if it differs.
+//! * **Software rule** (IEC 62304): if the cause or source is software, its failure probability is assumed to be
+//!   100 %, so the likelihood before control must be the highest level (`is_software`, `apply_software_rule`).
+//! * **Checks** - open points shown in red on the Analysis page and listed on the Checks page (`line_checks`,
+//!   `control_checks`, `all_checks`).
+//!
+//! Positions (`pos`) are REAL numbers: inserting between two rows uses the mean of their positions, so no other row
+//! has to be renumbered; `normalize_pos` makes hazard positions 1, 2, 3 ... again after inserts / deletes.
 use crate::db::{today, Db, Row, V};
 use crate::p;
 use regex::Regex;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
+/// Risk classes from worst to best - used to find the worst residual risk of a hazard.
 pub const CLASS_ORDER: [&str; 4] = ["IT", "ALARP", "AFAP", "BA"];
+/// A risk matrix: (severity, likelihood) -> risk class code.
 pub type Matrix = HashMap<(i64, i64), String>;
 
 // ------------------------------------------------------------------ reference data
+/// All entries of a pick list in their order (rows of `lists`).
 pub fn list_items(db: &Db, name: &str) -> Vec<Row> {
     db.q("SELECT * FROM lists WHERE list=? ORDER BY pos, id", p![name])
 }
@@ -26,6 +58,7 @@ pub fn list_choices(db: &Db, name: &str, by_code: bool) -> Vec<(String, String)>
     }).collect()
 }
 
+/// Drop-down entries for the severity column: (level, "level  name  -  definition").
 pub fn severity_choices(db: &Db) -> Vec<(String, String)> {
     db.q("SELECT * FROM severity ORDER BY level", p![]).iter().map(|r| {
         let d = r.s("definition");
@@ -33,6 +66,7 @@ pub fn severity_choices(db: &Db) -> Vec<(String, String)> {
     }).collect()
 }
 
+/// Drop-down entries for the likelihood columns: (level, "level  name  -  definition").
 pub fn likelihood_choices(db: &Db) -> Vec<(String, String)> {
     db.q("SELECT * FROM likelihood ORDER BY level", p![]).iter().map(|r| {
         let d = r.s("definition");
@@ -40,25 +74,31 @@ pub fn likelihood_choices(db: &Db) -> Vec<(String, String)> {
     }).collect()
 }
 
+/// Only the names of a pick list.
 pub fn list_names(db: &Db, name: &str) -> Vec<String> {
     list_items(db, name).iter().map(|r| r.s("name")).collect()
 }
 
+/// Severity level -> name (e.g. 5 -> "Life-threatening").
 pub fn severity(db: &Db) -> BTreeMap<i64, String> {
     db.q("SELECT * FROM severity ORDER BY level", p![]).iter().map(|r| (r.i("level").unwrap_or(0), r.s("name"))).collect()
 }
 
+/// Likelihood level -> name (e.g. 2 -> "Remote (O2)").
 pub fn likelihood(db: &Db) -> BTreeMap<i64, String> {
     db.q("SELECT * FROM likelihood ORDER BY level", p![]).iter().map(|r| (r.i("level").unwrap_or(0), r.s("name"))).collect()
 }
 
+/// The active risk profile (meta key `active_profile`); falls back to the first profile if that id is missing.
 pub fn active_profile(db: &Db) -> Option<Row> {
     let pid: i64 = db.meta("active_profile").trim().parse().unwrap_or(0);
     db.q1("SELECT * FROM profiles WHERE id=?", p![pid]).or_else(|| db.q1("SELECT * FROM profiles ORDER BY pos LIMIT 1", p![]))
 }
 
+/// The two regulatory bases: (code stored in meta `reg_basis`, label).
 pub const BASIS: [(&str, &str); 2] = [("EU", "EU MDR (IT / AFAP only)"), ("ISO", "ISO 14971 / FDA (IT / ALARP / AFAP / BA)")];
 
+/// Label of a basis code (EU label for unknown codes).
 pub fn basis_label(b: &str) -> &'static str {
     BASIS.iter().find(|x| x.0 == b).map(|x| x.1).unwrap_or(BASIS[0].1)
 }
@@ -69,6 +109,7 @@ pub fn basis(db: &Db) -> String {
     if b == "ISO" { b } else { "EU".into() }
 }
 
+/// Risk classes that can occur under the current basis (EU: IT and AFAP only).
 pub fn classes(db: &Db) -> Vec<&'static str> {
     if basis(db) == "EU" { vec!["IT", "AFAP"] } else { CLASS_ORDER.to_vec() }
 }
@@ -78,6 +119,8 @@ pub fn effective(code: &str, b: &str) -> String {
     if b == "EU" && (code == "ALARP" || code == "BA") { "AFAP".into() } else { code.to_string() }
 }
 
+/// The 5 x 5 matrix of a profile (default: the active one). `raw = false` applies the EU rule (ALARP / BA -> AFAP);
+/// `raw = true` gives the stored codes (used by the matrix editor).
 pub fn matrix(db: &Db, pid: Option<i64>, raw: bool) -> Matrix {
     let pid = pid.or_else(|| active_profile(db).map(|p| p.id())).unwrap_or(0);
     let b = basis(db);
@@ -87,6 +130,7 @@ pub fn matrix(db: &Db, pid: Option<i64>, raw: bool) -> Matrix {
     }).collect()
 }
 
+/// Risk class of (S, L); empty text if S or L is missing.
 pub fn risk_class(m: &Matrix, s: Option<i64>, l: Option<i64>) -> String {
     match (s, l) {
         (Some(s), Some(l)) if s > 0 && l > 0 => m.get(&(s, l)).cloned().unwrap_or_default(),
@@ -94,23 +138,28 @@ pub fn risk_class(m: &Matrix, s: Option<i64>, l: Option<i64>) -> String {
     }
 }
 
+/// 0 = IT (worst) ... 3 = BA; unknown codes rank last.
 fn class_rank(c: &str) -> usize {
     CLASS_ORDER.iter().position(|x| *x == c).unwrap_or(9)
 }
 
 // ------------------------------------------------------------------ hazards
+/// All hazards in list order.
 pub fn hazard_rows(db: &Db) -> Vec<Row> {
     db.q("SELECT * FROM hazards ORDER BY pos, id", p![])
 }
 
+/// Hazard id -> number n of "H-n". The number is the position in the list, it is not stored.
 pub fn hazard_numbers(db: &Db) -> HashMap<i64, usize> {
     hazard_rows(db).iter().enumerate().map(|(i, r)| (r.id(), i + 1)).collect()
 }
 
+/// "H-n" (empty for None).
 pub fn hid(n: Option<usize>) -> String {
     n.map(|n| format!("H-{n}")).unwrap_or_default()
 }
 
+/// True if another hazard (not `exclude_id`) has the same situation text (ignoring case and outer spaces).
 pub fn situation_exists(db: &Db, text: &str, exclude_id: Option<i64>) -> bool {
     db.q1("SELECT id FROM hazards WHERE lower(trim(situation))=lower(trim(?)) AND id IS NOT ?", p![text, exclude_id]).is_some()
 }
@@ -125,6 +174,7 @@ pub fn add_hazard(db: &Db, situation: &str, before_id: Option<i64>) -> Result<(i
         return Err("This hazardous situation already exists.".into());
     }
     let rows = hazard_rows(db);
+    // New position: after the last hazard, or halfway between the hazard above `before_id` and `before_id`.
     let (pos, new_n) = match before_id {
         None => (db.val("SELECT MAX(pos) FROM hazards", p![]).f().unwrap_or(0.0) + 1.0, rows.len() + 1),
         Some(b) => {
@@ -135,12 +185,14 @@ pub fn add_hazard(db: &Db, situation: &str, before_id: Option<i64>) -> Result<(i
         }
     };
     let new_id = db.x("INSERT INTO hazards(pos,status,situation) VALUES(?, 'Active', ?)", p![pos, situation]);
+    // Inserting shifts the numbers of all following hazards - update "H-k" references in the Actions table.
     let changed = if before_id.is_some() { renumber_refs(db, new_n, 1) } else { 0 };
     normalize_pos(db);
     db.log(&format!("Hazard H-{new_n} added: {situation}"));
     Ok((new_id, new_n, changed))
 }
 
+/// Pattern of an action reference that is exactly "H-k".
 fn href() -> Regex {
     Regex::new(r"^\s*H-(\d+)\s*$").unwrap()
 }
@@ -186,6 +238,7 @@ pub fn delete_hazard(db: &Db, hazard_id: i64) -> (usize, usize) {
     (n, changed)
 }
 
+/// Renumbers the hazard positions 1, 2, 3 ... in their current order.
 pub fn normalize_pos(db: &Db) {
     db.begin();
     for (i, r) in hazard_rows(db).iter().enumerate() {
@@ -195,6 +248,7 @@ pub fn normalize_pos(db: &Db) {
 }
 
 #[derive(Clone, Debug, Default)]
+/// Statistics of one hazard: distinct causes, controls, highest RPN before / after, worst residual risk class.
 pub struct HazardStat {
     pub causes: usize,
     pub controls: i64,
@@ -208,6 +262,7 @@ pub fn hazard_stats(db: &Db) -> HashMap<i64, HazardStat> {
     let m = matrix(db, None, false);
     let mut out: HashMap<i64, (HazardStat, HashSet<String>)> = HashMap::new();
     for ln in lines(db, None, Some(&m)) {
+        // Causes are counted as distinct texts (lower case) per hazard; the worst class has the lowest rank.
         let d = out.entry(ln.hazard_id).or_default();
         if !ln.cause.trim().is_empty() {
             d.1.insert(ln.cause.trim().to_lowercase());
@@ -228,6 +283,9 @@ pub fn hazard_stats(db: &Db) -> HashMap<i64, HazardStat> {
 
 // ------------------------------------------------------------------ risk lines / controls
 #[derive(Clone, Debug, Default)]
+/// One risk line with everything calculated: ids and texts from the database, hazard data (situation, severity `s`,
+/// status), counts of controls / filled measures, the hazard ID `hid`, RPN and risk class before / after, RR and
+/// the list of open checks. `max_l` = highest likelihood level (for the software rule).
 pub struct Line {
     pub id: i64,
     pub hazard_id: i64,
@@ -261,6 +319,7 @@ pub fn lines(db: &Db, hazard_id: Option<i64>, m: Option<&Matrix>) -> Vec<Line> {
     let own;
     let m = match m { Some(m) => m, None => { own = matrix(db, None, false); &own } };
     let nums = hazard_numbers(db);
+    // One query for all lines: line columns + hazard columns + two counts (controls, controls with a measure).
     let sql = "SELECT r.*, h.situation, h.severity AS S, h.status AS hz_status, h.pos AS hpos, \
                (SELECT COUNT(*) FROM controls c WHERE c.line_id=r.id) AS n_controls, \
                (SELECT COUNT(*) FROM controls c WHERE c.line_id=r.id AND trim(coalesce(c.measure,''))<>'') AS n_measures \
@@ -271,6 +330,8 @@ pub fn lines(db: &Db, hazard_id: Option<i64>, m: Option<&Matrix>) -> Vec<Line> {
     };
     let max_l = max_likelihood(db);
     rows.iter().map(|r| {
+        // Level 0 or NULL means "not rated". post_s is only used when it differs from the hazard severity;
+        // the RPN after control uses that severity (s_post).
         let s = r.i("S").filter(|x| *x > 0);
         let post_s = r.i("post_s").filter(|x| *x > 0 && Some(*x) != s);
         let s_post = post_s.or(s);
@@ -293,6 +354,8 @@ pub fn lines(db: &Db, hazard_id: Option<i64>, m: Option<&Matrix>) -> Vec<Line> {
     }).collect()
 }
 
+/// Open points of a risk line: cause missing, no measure, likelihoods missing, likelihood after > before,
+/// no severity, residual risk intolerable, severity after > before, and the software rule (L before < max).
 pub fn line_checks(d: &Line) -> Vec<String> {
     let mut msg = vec![];
     if d.cause.trim().is_empty() { msg.push("Cause missing".to_string()); }
@@ -322,6 +385,7 @@ pub fn max_likelihood(db: &Db) -> i64 {
 pub fn is_software(t: &str) -> bool {
     use std::sync::OnceLock;
     static RE: OnceLock<regex::Regex> = OnceLock::new();
+    // Whole words only (\b), case-insensitive: "Software", "F/W", "apps", "algorithm" match; "Approach" does not.
     let re = RE.get_or_init(|| regex::Regex::new(
         r"(?i)\b(soft-?ware|firm-?ware|s/w|sw|f/w|fw|programs?|programmes?|programming|programmed|apps?|application software|code|coding|algorithms?|bugs?|scripts?|operating system|os crash)\b"
     ).unwrap());
@@ -345,6 +409,7 @@ pub fn apply_software_rule(db: &Db, line_ids: &[i64]) -> usize {
     n
 }
 
+/// Open points of a control: measure missing, new hazard (NH = Y) to be added, verification missing.
 pub fn control_checks(c: &Row) -> Vec<String> {
     let mut msg = vec![];
     let m = c.s("measure");
@@ -354,10 +419,12 @@ pub fn control_checks(c: &Row) -> Vec<String> {
     msg
 }
 
+/// Controls of a risk line in their order.
 pub fn controls(db: &Db, line_id: i64) -> Vec<Row> {
     db.q("SELECT * FROM controls WHERE line_id=? ORDER BY pos, id", p![line_id])
 }
 
+/// Adds a risk line to a hazard - at the end, or directly after `after_line` (mean position). Returns the new id.
 pub fn add_line(db: &Db, hazard_id: i64, cause: &str, source: &str, after_line: Option<i64>) -> i64 {
     let pos = match after_line {
         Some(a) => {
@@ -372,6 +439,7 @@ pub fn add_line(db: &Db, hazard_id: i64, cause: &str, source: &str, after_line: 
     db.x("INSERT INTO risk_lines(hazard_id,pos,cause,source) VALUES(?,?,?,?)", p![hazard_id, pos, cause, source])
 }
 
+/// Adds an empty control to a line - at the end, or directly above `before_id`. Defaults: observable Y, new hazard N.
 pub fn add_control(db: &Db, line_id: i64, before_id: Option<i64>) -> i64 {
     let pos = match before_id {
         Some(b) => {
@@ -390,6 +458,8 @@ pub fn add_control(db: &Db, line_id: i64, before_id: Option<i64>) -> i64 {
 pub fn move_row(db: &Db, table: &str, row_id: i64, direction: i64, group_col: &str) -> bool {
     let r = match db.q1(&format!("SELECT id, pos, {group_col} AS g FROM {table} WHERE id=?"), p![row_id]) { Some(r) => r, None => return false };
     let (g, pos, id) = (r.v("g"), r.v("pos"), r.id());
+    // Find the neighbour in the same group (e.g. the same hazard for risk lines): the previous / next row by (pos, id).
+    // `IS ?` also matches NULL groups. Then swap the two positions; if they were equal, nudge this row by 0.001.
     let n = if direction < 0 {
         db.q1(&format!("SELECT id, pos FROM {table} WHERE {group_col} IS ? AND (pos<? OR (pos=? AND id<?)) ORDER BY pos DESC, id DESC LIMIT 1"),
               vec![g, pos.clone(), pos.clone(), V::I(id)])
@@ -408,6 +478,7 @@ pub fn move_row(db: &Db, table: &str, row_id: i64, direction: i64, group_col: &s
 
 /// Sort risk lines inside each hazard by cause, source and controls by measure (like the Excel Sort button).
 pub fn sort_analysis(db: &Db) {
+    // Sort key: lower case; empty texts get \u{ffff} so they sort last.
     let key = |s: String| if s.is_empty() { "\u{ffff}".to_string() } else { s.to_lowercase() };
     db.begin();
     for h in hazard_rows(db) {
@@ -427,6 +498,9 @@ pub fn sort_analysis(db: &Db) {
 
 // ------------------------------------------------------------------ flat view (classic layout)
 #[derive(Clone, Debug, Default)]
+/// One row of the flat (classic, Excel-like) analysis table: one row per control. Hazard and line values are
+/// repeated on every row; the likelihoods, RPN, risk classes and RR are filled on the first row of a line only.
+/// `new_hazard` / `new_cause` / `new_source` tell exporters where to draw separator lines; `check` = open points.
 pub struct Flat {
     pub hid: String,
     pub situation: String,
@@ -471,11 +545,15 @@ impl Flat {
     }
 }
 
+/// Number as text, empty for None.
 pub fn opt(v: Option<i64>) -> String {
     v.map(|x| x.to_string()).unwrap_or_default()
 }
 
 /// One row per control (a line without controls gives one row). Keys follow the Excel Analysis columns.
+///
+/// `blank_repeats = true` (PDF / Word) clears repeated hazard, cause and source texts like a printed table;
+/// `false` (Excel exports) keeps them so that every row can be filtered on its own.
 pub fn flat_rows(db: &Db, blank_repeats: bool) -> Vec<Flat> {
     let m = matrix(db, None, false);
     let sev = severity(db);
@@ -489,6 +567,7 @@ pub fn flat_rows(db: &Db, blank_repeats: bool) -> Vec<Flat> {
             let c = cs.get(k);
             let first = k == 0;
             let gs = |key: &str| c.map(|c| c.s(key)).unwrap_or_default();
+            // Checks: the line checks on its first row, the control checks on every row; duplicates removed.
             let mut msgs: Vec<String> = if first { ln.checks.clone() } else { vec![] };
             if let Some(c) = c { msgs.extend(control_checks(c)); }
             let mut seen = HashSet::new();
@@ -508,6 +587,7 @@ pub fn flat_rows(db: &Db, blank_repeats: bool) -> Vec<Flat> {
                 alarm: gs("alarm"), alloc: gs("alloc"), requirement: gs("requirement"), verification: gs("verification"),
                 check: msgs.join("; "), ..Default::default()
             };
+            // Compare with the previous row to set the new_* flags (a new hazard is also a new cause and source).
             let key = (Some(row.hid.clone()), Some(row.cause.clone()), Some(row.source.clone()));
             row.new_hazard = key.0 != prev.0;
             row.new_cause = row.new_hazard || key.1 != prev.1;
@@ -528,6 +608,7 @@ pub fn flat_rows(db: &Db, blank_repeats: bool) -> Vec<Flat> {
 
 // ------------------------------------------------------------------ RC / HC
 #[derive(Clone, Debug, Default)]
+/// One unique risk control (RC-n): measure text, number of uses, first hazard where it occurs, MS, allocation, verification.
 pub struct Rc {
     pub id: String,
     pub measure: String,
@@ -538,6 +619,8 @@ pub struct Rc {
     pub verification: String,
 }
 
+/// Unique risk control measures in analysis order. Measures are the same if their texts are equal ignoring case and
+/// outer spaces - that is why the Terms page offers to merge near-duplicate wordings.
 pub fn rc_list(db: &Db) -> Vec<Rc> {
     let nums = hazard_numbers(db);
     let mut out: Vec<Rc> = vec![];
@@ -558,6 +641,7 @@ pub fn rc_list(db: &Db) -> Vec<Rc> {
 }
 
 #[derive(Clone, Debug, Default)]
+/// One unique hazard cause (HC-n): cause text, number of different hazards it occurs in, first hazard.
 pub struct Hc {
     pub id: String,
     pub cause: String,
@@ -565,6 +649,7 @@ pub struct Hc {
     pub first: String,
 }
 
+/// Unique hazard causes in analysis order (same rule: equal text ignoring case and outer spaces).
 pub fn hc_list(db: &Db) -> Vec<Hc> {
     let nums = hazard_numbers(db);
     let mut out: Vec<(Hc, HashSet<i64>)> = vec![];
@@ -586,6 +671,7 @@ pub fn hc_list(db: &Db) -> Vec<Hc> {
 
 // ------------------------------------------------------------------ statistics
 #[derive(Clone, Debug, Default)]
+/// Average, minimum, maximum and median of a list of numbers (None if the list is empty).
 pub struct Stats {
     pub avg: Option<f64>,
     pub min: Option<f64>,
@@ -593,6 +679,7 @@ pub struct Stats {
     pub median: Option<f64>,
 }
 
+/// Statistics of the values that are present (None values are ignored).
 pub fn stats(vals: &[Option<i64>]) -> Stats {
     let mut v: Vec<f64> = vals.iter().flatten().map(|x| *x as f64).collect();
     if v.is_empty() {
@@ -605,6 +692,10 @@ pub fn stats(vals: &[Option<i64>]) -> Stats {
 }
 
 #[derive(Clone, Debug, Default)]
+/// All figures of the Dashboard page: hazard counts, severity statistics, causes / lines / controls, observable
+/// measures, new hazards, RPN statistics before / after and RR, intolerable or unrated residual risks,
+/// risk-benefit flags (R/B = *), open checks, counts per risk class / MS / allocation, profile, basis and the
+/// overall verdict "all residual risks acceptable" (YES / NO / -).
 pub struct Dash {
     pub hazards_active: usize,
     pub hazards_dropped: usize,
@@ -635,6 +726,7 @@ pub struct Dash {
     pub overall: String,
 }
 
+/// Calculates the Dashboard figures in one pass over the database.
 pub fn dashboard(db: &Db) -> Dash {
     let m = matrix(db, None, false);
     let hz = hazard_rows(db);
@@ -672,11 +764,13 @@ pub fn dashboard(db: &Db) -> Dash {
         let al = if c.s("alloc").is_empty() { "-".into() } else { c.s("alloc") };
         *d.alloc.entry(al).or_default() += 1;
     }
+    // Overall YES only if no residual risk is intolerable or unrated and every active hazard is analysed.
     let ok = d.it_post == 0 && d.no_post == 0 && d.not_analysed == 0 && d.hazards_active > 0;
     d.overall = if d.hazards_active == 0 { "-".into() } else if ok { "YES".into() } else { "NO".into() };
     d
 }
 
+/// Number of risk lines per (S, L) cell before or after control - the bubbles of the risk charts.
 pub fn matrix_counts(db: &Db, pre: bool) -> HashMap<(i64, i64), usize> {
     let mut cnt = HashMap::new();
     for l in lines(db, None, None) {
@@ -689,6 +783,7 @@ pub fn matrix_counts(db: &Db, pre: bool) -> HashMap<(i64, i64), usize> {
     cnt
 }
 
+/// Histogram of the risk reduction: element i = number of lines with RR = i (0..24); negative RR is not counted.
 pub fn rr_distribution(db: &Db) -> Vec<usize> {
     let mut out = vec![0; 25];
     for l in lines(db, None, None) {
@@ -702,6 +797,7 @@ pub fn rr_distribution(db: &Db) -> Vec<usize> {
 }
 
 #[derive(Clone, Debug, Default)]
+/// One open point of the Checks page: kind (hazard / line / control), ids to jump to the row, location text, message.
 pub struct Check {
     pub kind: String,
     pub hazard_id: i64,
@@ -712,6 +808,9 @@ pub struct Check {
 }
 
 /// List of open points.
+///
+/// Hazards: severity missing, not analysed (dropped hazards are skipped). Lines and controls: their checks
+/// ("Hazard has no severity" is skipped there because it is already reported once per hazard).
 pub fn all_checks(db: &Db, ls: Option<&Vec<Line>>) -> Vec<Check> {
     let own;
     let ls = match ls { Some(l) => l, None => { own = lines(db, None, None); &own } };
@@ -749,20 +848,24 @@ pub fn all_checks(db: &Db, ls: Option<&Vec<Line>>) -> Vec<Check> {
     out
 }
 
+/// Page-header text of the reports: "project | device | Doc. no Rev. x".
 pub fn doc_info(db: &Db) -> String {
     format!("{}  |  {}  |  Doc. {}  Rev. {}", db.meta("project"), db.meta("device"), db.meta("doc_no"), db.meta("revision"))
 }
 
+/// "profile name | EU MDR" or "... | ISO 14971 / FDA" (report headers).
 pub fn profile_label(db: &Db) -> String {
     format!("{}  |  {}", active_profile(db).map(|p| p.s("name")).unwrap_or_default(), if basis(db) == "EU" { "EU MDR" } else { "ISO 14971 / FDA" })
 }
 
+/// True if an action has a due date before today and is not closed or cancelled (dates are yyyy-mm-dd text, so text comparison works).
 pub fn overdue(a: &Row) -> bool {
     let due = a.s("due");
     !due.is_empty() && due < today() && !["Closed", "Cancelled"].contains(&a.s("status").as_str())
 }
 
 #[cfg(test)]
+/// Test of the software-word detection.
 mod sw_tests {
     use super::is_software;
     #[test]

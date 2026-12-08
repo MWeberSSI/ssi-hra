@@ -1,4 +1,22 @@
 // Manual text (ported from the Python edition, adapted for the Rust edition) 2026-12-03 09:40 (UTC+7). Copyright (c) 2026 System Safety, Inc. - MIT License.
+//! SSI HRA - text of the in-app Help page (and source for the user guide chapters).
+//! Updated 2026-12-08 16:30 (UTC+7) - commented in detail.
+//!
+//! The help is a flat list of paragraphs that the Help page (`main.rs`, `set_manual`) shows one below the other.
+//! Each entry is a tuple `(kind, a, b)`; the kind decides how the entry is drawn:
+//!
+//! | kind   | a                    | b                    | shown as                                   |
+//! |--------|----------------------|----------------------|--------------------------------------------|
+//! | `h1`   | chapter number       | chapter title        | large heading "1  Overview"                |
+//! | `h2`   | heading text         | -                    | sub-heading                                |
+//! | `p`    | paragraph text       | -                    | normal paragraph                           |
+//! | `kv`   | term (bold)          | explanation          | two columns: term / explanation            |
+//! | `step` | step number          | instruction          | numbered step                              |
+//! | `warn` | warning text         | -                    | highlighted note                           |
+//!
+//! Keep this text in step with README, docs/index.md, the user guide and the quick reference on every feature change.
+
+/// All help entries in display order - see the module description for the meaning of `(kind, a, b)`.
 pub static MANUAL: &[(&str, &str, &str)] = &[
     ("h1", "1", "Overview"),
     ("p", "SSI HRA is a hazard and risk analysis (HRA) tool in the style of ISO 14971:2019. You list the hazardous situations of a device, analyse their causes and technical sources, rate the risk before and after risk control measures, and produce a PDF for the design history file. It replaces the Excel template HRA v4.x and works the same way.", ""),

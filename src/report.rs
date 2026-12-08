@@ -1,11 +1,28 @@
 //! SSI HRA - report content: intended use, user groups, references, safe state, characteristics (ISO 14971 Annex A),
+//! Updated 2026-12-08 16:30 (UTC+7) - commented in detail.
 //! hazard domains (ISO 14971 Annex C), essential performance, software systems. Created 2026-12-01 (UTC+7).
 //! Copyright (c) 2026 System Safety, Inc. - MIT License (see LICENSE).
 
+//!
+//! # Report content of the Project page (since 2.2)
+//!
+//! Besides the analysis itself an HRA document needs descriptive chapters. They are stored in extra tables
+//! (`SCHEMA`) and in additional sections of the `scope` table:
+//!
+//! * `user_groups` - who uses the device (role, age, education, experience, training, limitations)
+//! * `refs` - referenced standards; kind "Methodology" (how the analysis is done) or "Compliance"
+//! * `characteristics` - the ISO 14971 Annex A / ISO/TR 24971 questions with answer and "relevant" flag
+//! * `hazard_examples` - checklist of example hazards (ISO 14971 Annex C ...) with status Applicable / Not applicable / Added
+//! * `ess_perf` - essential performance (IEC 60601-1) with pass/fail criterion and alarm
+//! * `software` - software systems with IEC 62304 safety class
+//!
+//! The default rows (questions, hazard examples, references, hints) are generated data in `report_defaults.rs`
+//! and re-exported from here. `migrate` creates the tables and fills the defaults once per project file.
 use crate::db::Db;
 use crate::p;
 pub use crate::report_defaults::*;
 
+/// Tables of the report content (all `IF NOT EXISTS`, so running it again is harmless).
 pub const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS user_groups (id INTEGER PRIMARY KEY, pos REAL, grp TEXT, role TEXT, age TEXT, education TEXT,
   experience TEXT, training TEXT, limitations TEXT);
@@ -17,11 +34,16 @@ CREATE TABLE IF NOT EXISTS software (id INTEGER PRIMARY KEY, pos REAL, name TEXT
   soup TEXT, sclass TEXT, rationale TEXT);
 ";
 
+/// Pick list values for the References table (column `kind`).
 pub const REF_KINDS: [&str; 2] = ["Methodology", "Compliance"];
+/// Pick list values for the Characteristics table (column `relevant`).
 pub const RELEVANT: [&str; 3] = ["Yes", "No", "n/a"];
+/// Pick list values for the Hazard domains table (column `status`).
 pub const EX_STATUS: [&str; 3] = ["Applicable", "Not applicable", "Added"];
+/// IEC 62304 software safety classes A / B / C (Software table).
 pub const SW_CLASS: [&str; 3] = ["A", "B", "C"];
 
+/// Help text shown below a text section on the Project page (default: "One item per line").
 pub fn hint(section: &str) -> &'static str {
     SECTION_HINTS.iter().find(|(k, _)| *k == section).map(|x| x.1).unwrap_or("One item per line")
 }
@@ -31,15 +53,23 @@ pub fn shown_sections() -> Vec<&'static str> {
     GROUPS.iter().flat_map(|(_, s)| s.iter().copied()).collect()
 }
 
+/// Name of the Project tab a text section belongs to ("" if none).
 pub fn group_of(section: &str) -> &'static str {
     GROUPS.iter().find(|(_, s)| s.contains(&section)).map(|x| x.0).unwrap_or("")
 }
 
 /// "IEC 60601-1:2005 + A1:2012 Medical electrical equipment" -> ("IEC 60601-1:2005 + A1:2012", "Medical electrical equipment")
+///
+/// How it works: the line is split into words. Leading words belong to the *number* as long as they contain a digit
+/// ("14971:2019"), are an all-capitals code before the first digit ("EN", "ISO", "IEC") or are a "+" followed by an
+/// amendment ("+ A1:2012"). The rest is the *title*; a leading "-", "–" or ":" is dropped. Without any digit, or
+/// without a title, the whole line is returned as the number.
 pub fn split_standard(line: &str) -> (String, String) {
     let toks: Vec<&str> = line.split_whitespace().collect();
+    // digit(t): word contains a digit.  code(t): word has letters and all letters are capitals.
     let digit = |t: &str| t.chars().any(|c| c.is_ascii_digit());
     let code = |t: &str| t.chars().any(|c| c.is_alphabetic()) && t.chars().all(|c| !c.is_alphabetic() || c.is_uppercase());
+    // n = number of words that belong to the number; seen = a word with a digit was found.
     let (mut n, mut seen) = (0usize, false);
     while n < toks.len() {
         let t = toks[n];
@@ -60,6 +90,7 @@ pub fn split_standard(line: &str) -> (String, String) {
     (toks[..n].join(" "), rest.join(" "))
 }
 
+/// Fills the Characteristics and Hazard domains tables with the default rows - only if the table is still empty.
 fn fill_defaults(db: &Db) {
     if db.vali("SELECT COUNT(*) FROM characteristics", p![]).unwrap_or(0) == 0 {
         for (i, (t, q)) in CHARACTERISTICS.iter().enumerate() {
@@ -79,12 +110,19 @@ fn fill_defaults(db: &Db) {
 }
 
 /// Create the report tables and fill the defaults once (meta key report_v1).
+///
+/// Returns true if the defaults were added now, false if the file already had them (meta key `report_v1`).
+/// Steps: add the new scope sections with their default text, fill the default tables, then build the References
+/// table - the old free-text "Applicable standards" list of files from 1.x/2.1 is converted line by line into
+/// Compliance rows (lines that duplicate a Methodology standard are skipped) and the old text is cleared.
 pub fn migrate(db: &Db) -> bool {
+    // Always make sure the tables exist (cheap), then stop if the defaults were already filled once.
     let _ = db.con.execute_batch(SCHEMA);
     if !db.meta("report_v1").is_empty() {
         return false;
     }
     db.begin();
+    // New text sections are appended after the existing ones.
     let mut pos = db.vali("SELECT COALESCE(MAX(pos),0) FROM scope", p![]).unwrap_or(0);
     for s in NEW_SECTIONS.iter() {
         if db.vali("SELECT COUNT(*) FROM scope WHERE section=?", p![*s]).unwrap_or(0) == 0 {
@@ -103,6 +141,7 @@ pub fn migrate(db: &Db) -> bool {
             n += 1;
             db.x("INSERT INTO refs(pos,kind,number,title,consideration) VALUES(?,?,?,?,?)", p![n, *k, *num, *t, *c]);
         }
+        // Compare standard numbers without spaces and case ("ISO 14971:2019" == "iso14971:2019").
         let norm = |s: &str| s.replace(' ', "").to_lowercase();
         for line in txt.lines().filter(|l| !l.trim().is_empty()) {
             let (num, title) = split_standard(line);
@@ -120,6 +159,7 @@ pub fn migrate(db: &Db) -> bool {
 }
 
 /// standards as single lines (for the Excel template Scope sheet)
+/// The References table as "number title" lines, followed by any remaining old free-text lines.
 pub fn standards_lines(db: &Db) -> Vec<String> {
     let mut v: Vec<String> = db.q("SELECT * FROM refs ORDER BY pos, id", p![]).iter()
         .map(|r| [r.s("number"), r.s("title")].iter().filter(|x| !x.is_empty()).cloned().collect::<Vec<_>>().join(" "))
@@ -130,6 +170,7 @@ pub fn standards_lines(db: &Db) -> Vec<String> {
 }
 
 /// user groups as single lines (table + free text)
+/// Each user group as "group - role; training" (the extra part only if filled), then any free-text lines.
 pub fn user_group_lines(db: &Db) -> Vec<String> {
     let mut v: Vec<String> = db.q("SELECT * FROM user_groups ORDER BY pos, id", p![]).iter().map(|r| {
         let extra: Vec<String> = [r.s("role"), r.s("training")].into_iter().filter(|x| !x.is_empty()).collect();
@@ -141,6 +182,8 @@ pub fn user_group_lines(db: &Db) -> Vec<String> {
 }
 
 /// Import standards / user groups lines from a template into the tables (importer).
+/// Only "Applicable standards" is handled: the template's list replaces the default (empty-consideration)
+/// Compliance rows; lines with several standards separated by "; " are split; numbers already present are skipped.
 pub fn import_lines(db: &Db, section: &str, lines: &[String]) {
     match section {
         "Applicable standards" => {
@@ -162,6 +205,7 @@ pub fn import_lines(db: &Db, section: &str, lines: &[String]) {
 }
 
 #[cfg(test)]
+/// Unit tests of `split_standard` (run with `cargo test`).
 mod tests {
     use super::*;
     #[test]

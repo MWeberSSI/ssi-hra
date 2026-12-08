@@ -1,22 +1,52 @@
 //! SSI HRA - editable tables (grid definitions, row building, editing, saving). Created 2026-11-30 (UTC+7).
+//! Updated 2026-12-08 16:30 (UTC+7) - commented in detail.
 //! Copyright (c) 2026 System Safety, Inc. - MIT License (see LICENSE).
 
+//!
+//! # The table engine of the desktop app
+//!
+//! Almost every page shows a table ("grid"): hazards, controls, actions, team, lists, checks ... All of them use one
+//! generic table component in `ui/app.slint` and the code in this file. Each table has an id (`gid`, e.g.
+//! `"hazards"`) and a `GridState` in `App::grids`.
+//!
+//! Flow of data:
+//!
+//! ```text
+//! database --build_rows--> GridState.rows (cells + raw values) --apply_view--> shown (filter / sort)
+//!          --push_grid--> Slint `Grid` struct --> table on screen
+//! user double-clicks a cell --> edit mode (text field / drop-down) --> grid_commit --> save_cell --> UPDATE ... --> refresh_grid
+//! ```
+//!
+//! * `cells` = what is drawn (text, colours, bold, centred, strike-through, DEL button);
+//!   `raw` = the stored value of each column (used for editing, sorting and the info line below the table).
+//! * Columns are described by `ColSpec`: database column key, title, width in pixels and `Kind`.
+//! * The callbacks from the UI (click, double-click, typing, Enter, Esc, header click, filter) are connected in
+//!   `wire_grids`. They borrow the shared `App` (a `RefCell`) only briefly and never while a dialog is open -
+//!   a dialog runs its own event loop, and a second borrow would panic.
 use crate::{ask, delete_hazard_dialog, error, hexcol, info, pick_similar, ss, vm, App, AppWindow, Bridge, Cell, Choice, Col, Ctx, GRow, Grid, S};
 use slint::{Color, ComponentHandle, SharedString};
 use ssi_hra::db::{risk_colors, today, LIST_NAMES, V};
 use ssi_hra::{logic, p, report, terms};
 use std::collections::HashMap;
 
+/// How a column behaves when the user double-clicks it.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Kind {
+    /// Calculated / read-only (grey background) - cannot be edited.
     Calc,
+    /// Free text field (with autocomplete if the column has `complete`).
     Text,
+    /// Drop-down with a fixed list of values.
     Combo,
+    /// Editable drop-down: pick a value from the list or type your own.
     ECombo,
+    /// The DEL button column (deletes the row).
     Button,
 }
 
 #[derive(Clone)]
+/// Column definition: `key` = database column (or a computed key), `title`, width `w` in pixels, `kind`, and
+/// `complete` = field key of `terms.rs` whose existing values are offered as autocomplete suggestions.
 pub struct ColSpec {
     pub key: &'static str,
     pub title: &'static str,
@@ -25,17 +55,22 @@ pub struct ColSpec {
     pub complete: Option<&'static str>,
 }
 
+/// Short constructor for a column without autocomplete.
 fn c(key: &'static str, title: &'static str, w: f32, kind: Kind) -> ColSpec {
     ColSpec { key, title, w, kind, complete: None }
 }
+/// Text column with autocomplete from the field `complete` (see `terms::FIELDS`).
 fn ct(key: &'static str, title: &'static str, w: f32, complete: &'static str) -> ColSpec {
     ColSpec { key, title, w, kind: Kind::Text, complete: Some(complete) }
 }
+/// The DEL button column (always first, 46 px).
 fn del() -> ColSpec {
     c("_del", "", 46.0, Kind::Button)
 }
 
 #[derive(Clone, Default)]
+/// One table row: database `id`, an extra key `skey` (e.g. code of a risk class, line id of a flat row), the drawn
+/// `cells` and the `raw` values (one per column).
 pub struct RowData {
     pub id: i64,
     pub skey: String,
@@ -44,6 +79,12 @@ pub struct RowData {
 }
 
 #[derive(Clone, Default)]
+/// Everything the program knows about one table:
+/// `cols` / `rows` = definition and data; `shown` = indices of the rows that pass the filter, in display (sort)
+/// order; `filter` = text of the filter box; `sel` = selected rows (Ctrl+click adds); `cur` = clicked cell
+/// (row, column); `edit` = cell being edited and `edit_text` its current text; `choices` = drop-down entries;
+/// `sugg` = autocomplete suggestions for the typed text, taken from `all_vals`; `sort` = (column, ascending);
+/// `sortable` = header click sorts; `scroll_to` / `seq` = ask the UI to scroll to a row (seq changes each time).
 pub struct GridState {
     pub gid: &'static str,
     pub cols: Vec<ColSpec>,
@@ -64,6 +105,7 @@ pub struct GridState {
 }
 
 impl GridState {
+    /// Clears data, filter, selection, editing and sorting (when another project is opened).
     pub fn reset(&mut self) {
         self.rows.clear();
         self.shown.clear();
@@ -73,14 +115,17 @@ impl GridState {
         self.edit = None;
         self.sort = None;
     }
+    /// Database ids of the selected rows, in table order.
     pub fn selected_ids(&self) -> Vec<i64> {
         let mut v: Vec<usize> = self.sel.clone();
         v.sort();
         v.iter().filter_map(|i| self.rows.get(*i)).map(|r| r.id).collect()
     }
+    /// Id of the clicked row, or of the first selected row.
     pub fn current_id(&self) -> Option<i64> {
         self.cur.and_then(|(r, _)| self.rows.get(r)).map(|r| r.id).or_else(|| self.selected_ids().first().copied())
     }
+    /// Selects the row with this id, puts the cursor on its first editable column and scrolls it into view.
     pub fn select_id(&mut self, id: i64) {
         if let Some(i) = self.rows.iter().position(|r| r.id == id) {
             self.sel = vec![i];
@@ -89,12 +134,14 @@ impl GridState {
             self.seq += 1;
         }
     }
+    /// Opens the editor on the cell of row `id` in column `key` (used after "+ Add" to start typing at once).
     pub fn start_edit_key(&mut self, id: i64, key: &str) {
         if let (Some(r), Some(ci)) = (self.rows.iter().position(|r| r.id == id), self.cols.iter().position(|c| c.key == key)) {
             self.edit = Some((r, ci));
             self.edit_text = self.rows[r].raw.get(ci).cloned().unwrap_or_default();
         }
     }
+    /// Column under the horizontal position x (pixels from the left edge of the table).
     fn col_at(&self, x: f32) -> Option<usize> {
         let mut acc = 0.0;
         for (i, c) in self.cols.iter().enumerate() {
@@ -105,6 +152,8 @@ impl GridState {
         }
         None
     }
+    /// Recomputes `shown`: rows whose cell texts contain the filter text (case-insensitive), sorted by the sort column -
+    /// numerically if both values are numbers, otherwise alphabetically.
     fn apply_view(&mut self) {
         let f = self.filter.to_lowercase();
         self.shown = (0..self.rows.len()).filter(|i| f.is_empty() || self.rows[*i].cells.iter().any(|c| c.text.to_lowercase().contains(&f))).collect();
@@ -122,6 +171,7 @@ impl GridState {
     }
 }
 
+/// Creates the definitions of all tables of the app (called once at start). The last argument of `add` = sortable.
 pub fn make_grids() -> HashMap<&'static str, GridState> {
     use Kind::*;
     let mut m = HashMap::new();
@@ -179,6 +229,8 @@ pub fn make_grids() -> HashMap<&'static str, GridState> {
 }
 
 // ------------------------------------------------------------------ cell helpers
+// Cell helpers: black text colour, transparent background, plain cell, calculated (grey) cell, centred, risk class
+// cell (coloured like the risk matrix), red text (open checks), DEL button, optional number as text, row builder.
 fn black() -> Color {
     hexcol("#212121")
 }
@@ -217,6 +269,7 @@ fn row(id: i64, cells: Vec<Cell>, raw: Vec<String>) -> RowData {
 }
 
 /// plain rows from a table: every column = text cell (raw = value)
+// Calc columns are centred and grey; the code column of the risk classes table is coloured like the class.
 fn simple_rows(app: &App, gid: &str, sql: &str, params: Vec<V>, keycol: &str) -> Vec<RowData> {
     let g = &app.grids[gid];
     app.db().q(sql, params).iter().map(|r| {
@@ -238,9 +291,12 @@ fn simple_rows(app: &App, gid: &str, sql: &str, params: Vec<V>, keycol: &str) ->
 }
 
 impl App {
+    /// Reads the data of table `gid` from the database and turns it into rows with formatted cells.
     fn build_rows(&self, gid: &str) -> Vec<RowData> {
         let db = self.db();
         match gid {
+            // Hazards: ID H-n, severity shown by name, # causes red if an active hazard has no cause yet, residual risk
+            // coloured; dropped hazards grey with the situation struck through.
             "hazards" => {
                 let st = logic::hazard_stats(db);
                 let sev = logic::severity(db);
@@ -276,6 +332,7 @@ impl App {
                     row(h.id(), cells, raw)
                 }).collect()
             }
+            // Controls of the selected risk line (empty if no line is selected); the Check column in red.
             "controls" => {
                 let lid = match self.line_id { Some(l) => l, None => return vec![] };
                 logic::controls(db, lid).iter().map(|r| {
@@ -291,6 +348,7 @@ impl App {
                     row(r.id(), cells, raw)
                 }).collect()
             }
+            // Flat analysis view (read-only); skey = risk line id, so a double-click can open that line in the tree view.
             "flat" => logic::flat_rows(db, true).iter().enumerate().map(|(i, f)| {
                 let raw = vec![f.hid.clone(), f.situation.clone(), o(f.s), f.cause.clone(), f.source.clone(), o(f.pre_l), o(f.pre_rpn), f.pre_risk.clone(),
                                f.measure.clone(), f.ms.clone(), match f.post_s { Some(sv) => format!("{} (S{sv})", o(f.post_l)), None => o(f.post_l) }, o(f.post_rpn), f.post_risk.clone(), o(f.rr), f.alloc.clone(), f.verification.clone(),
@@ -304,6 +362,7 @@ impl App {
                 }).collect();
                 RowData { id: i as i64, skey: f.line_id.to_string(), cells, raw }
             }).collect(),
+            // Checks: skey = "hazard_id|line_id" to jump to the hazard or line on double-click.
             "checks" => logic::all_checks(db, None).iter().enumerate().map(|(i, c)| {
                 RowData { id: i as i64, skey: format!("{}|{}", c.hazard_id, c.line_id.map(|x| x.to_string()).unwrap_or_default()),
                           cells: vec![cell(&c.r#where), red(cell(&c.message))], raw: vec![c.r#where.clone(), c.message.clone()] }
@@ -318,6 +377,7 @@ impl App {
                 let cells = raw.iter().enumerate().map(|(k, v)| if k == 0 { Cell { bold: true, ..cell(v) } } else if k >= 2 { ctr(cell(v)) } else { cell(v) }).collect();
                 row(i as i64, cells, raw)
             }).collect(),
+            // Actions: ID A-n; an overdue due date is shown red on light red.
             "actions" => db.q("SELECT * FROM actions ORDER BY pos, id", p![]).iter().enumerate().map(|(i, a)| {
                 let g = &self.grids["actions"];
                 let raw: Vec<String> = g.cols.iter().map(|c| match c.key { "_del" => String::new(), "aid" => format!("A-{}", i + 1), k => a.s(k) }).collect();
@@ -335,6 +395,7 @@ impl App {
             "refs" => simple_rows(self, gid, "SELECT * FROM refs ORDER BY CASE kind WHEN 'Methodology' THEN 0 ELSE 1 END, pos, id", p![], "id"),
             "ep" => simple_rows(self, gid, "SELECT * FROM ess_perf ORDER BY pos, id", p![], "id"),
             "sw" => simple_rows(self, gid, "SELECT * FROM software ORDER BY pos, id", p![], "id"),
+            // Characteristics: number centred, topic bold, question grey, "Yes" in green.
             "chars" => {
                 let mut v = simple_rows(self, gid, "SELECT * FROM characteristics ORDER BY pos, id", p![], "id");
                 for r in v.iter_mut() {
@@ -347,6 +408,7 @@ impl App {
                 }
                 v
             }
+            // Hazard examples: not applicable = grey (item struck through), added = bold blue, applicable = green status.
             "hzex" => {
                 let mut v = simple_rows(self, gid, "SELECT * FROM hazard_examples ORDER BY pos, id", p![], "id");
                 for r in v.iter_mut() {
@@ -371,10 +433,12 @@ impl App {
             "sev" => simple_rows(self, gid, "SELECT * FROM severity ORDER BY level", p![], "level"),
             "lik" => simple_rows(self, gid, "SELECT * FROM likelihood ORDER BY level", p![], "level"),
             "classes" => simple_rows(self, gid, "SELECT * FROM risk_classes ORDER BY pos", p![], "code"),
+            // Change log: newest 500 entries first.
             "log" => db.q("SELECT * FROM change_log ORDER BY id DESC LIMIT 500", p![]).iter().map(|r| {
                 let raw = vec![r.s("at"), r.s("who"), r.s("what")];
                 row(r.id(), raw.iter().map(|v| cell(v)).collect(), raw)
             }).collect(),
+            // Near-duplicate pairs and spelling issues come from the last scan on the Terms page (kept in App).
             "pairs" => self.pairs.iter().enumerate().map(|(i, d)| {
                 let raw = vec![d.a.clone(), d.na.to_string(), d.b.clone(), d.nb.to_string(), format!("{:.0}%", d.ratio * 100.0)];
                 let cells = raw.iter().enumerate().map(|(k, v)| if k % 2 == 1 || k == 4 { ctr(cell(v)) } else { cell(v) }).collect();
@@ -391,6 +455,7 @@ impl App {
         }
     }
 
+    /// Reloads a table from the database, keeps selection and cursor on the same ids, re-applies filter / sort and shows it.
     pub fn refresh_grid(&mut self, gid: &str) {
         if self.db.is_none() {
             return;
@@ -408,6 +473,8 @@ impl App {
         self.push_grid(gid);
     }
 
+    /// Copies the state of a table into the Slint property of that table (column positions, visible rows, edit state,
+    /// drop-down entries, suggestions, info line). Slint redraws the table automatically when a property changes.
     pub fn push_grid(&self, gid: &str) {
         let g = &self.grids[gid];
         let mut x = 0.0;
@@ -418,6 +485,7 @@ impl App {
             col
         }).collect();
         let rows: Vec<GRow> = g.shown.iter().map(|i| GRow { cells: vm(g.rows[*i].cells.clone()), selected: g.sel.contains(i) }).collect();
+        // Edit state for the UI: row index among the shown rows, column, and editor kind 1 = text, 2 = drop-down, 3 = editable drop-down.
         let (er, ec, ek) = match g.edit {
             Some((r, cidx)) => {
                 let kind = match g.cols[cidx].kind { Kind::Text => 1, Kind::Combo => 2, Kind::ECombo => 3, _ => 0 };
@@ -425,6 +493,7 @@ impl App {
             }
             None => (-1, -1, 0),
         };
+        // Info line below the table: "Column title:  full text of the clicked cell" (long texts are cut in the cells).
         let info = match g.cur {
             Some((r, cidx)) if g.rows.get(r).is_some() => {
                 let t = g.rows[r].cells.get(cidx).map(|c| c.text.to_string()).unwrap_or_default();
@@ -469,6 +538,8 @@ impl App {
         }
     }
 
+    /// Drop-down entries (stored value, shown label) for a column. An empty first entry allows clearing the cell
+    /// (not for spelling replacements). For the spelling table the entries are the suggestions of that word.
     fn choices_for(&self, gid: &str, key: &str, row: usize) -> Vec<(String, String)> {
         let db = self.db();
         let yn = |v: &[&str]| v.iter().map(|x| (x.to_string(), x.to_string())).collect::<Vec<_>>();
@@ -520,6 +591,7 @@ impl App {
 }
 
 // ------------------------------------------------------------------ row add / delete / move (simple tables)
+/// Database table behind a simple table id ("" for tables that are not edited row by row here).
 fn table_of(gid: &str) -> &'static str {
     match gid {
         "team" => "team",
@@ -536,6 +608,7 @@ fn table_of(gid: &str) -> &'static str {
     }
 }
 
+/// "+ Add": inserts a new row at the end with sensible defaults, selects it and opens the first text column for typing.
 pub fn add_row(a: &mut App, gid: &'static str) {
     let t = table_of(gid);
     let db = a.db();
@@ -579,6 +652,7 @@ pub fn add_row(a: &mut App, gid: &'static str) {
     a.push_grid(gid);
 }
 
+/// Deletes the given rows (or the selected rows) of a simple table after asking the user.
 pub fn delete_rows(ctx: &Ctx, gid: &'static str, ids: Option<Vec<i64>>) {
     let ids = match ids { Some(v) => v, None => { let a = ctx.borrow(); if a.db.is_none() { return; } a.grids[gid].selected_ids() } };
     if ids.is_empty() {
@@ -596,6 +670,7 @@ pub fn delete_rows(ctx: &Ctx, gid: &'static str, ids: Option<Vec<i64>>) {
     a.refresh_grid(gid);
 }
 
+/// ▲ / ▼: moves the first selected row one place up (d = -1) or down (+1). List entries move only within their list.
 pub fn move_rows(a: &mut App, gid: &'static str, d: i32) {
     let ids = a.grids[gid].selected_ids();
     if let Some(id) = ids.first() {
@@ -607,6 +682,7 @@ pub fn move_rows(a: &mut App, gid: &'static str, d: i32) {
     }
 }
 
+/// Deletes risk control measures after asking (the question names the measure if only one is deleted).
 pub fn delete_controls(ctx: &Ctx, ids: Vec<i64>) {
     if ids.is_empty() {
         return;
@@ -631,6 +707,7 @@ pub fn delete_controls(ctx: &Ctx, ids: Vec<i64>) {
     after_control_change(&mut a);
 }
 
+/// After a control changed: reload the controls table, the hazard / line tree and the rating chips of the line.
 fn after_control_change(a: &mut App) {
     a.refresh_grid("controls");
     a.build_tree();
@@ -640,6 +717,9 @@ fn after_control_change(a: &mut App) {
 }
 
 // ------------------------------------------------------------------ saving an edited cell
+/// Saves an edited cell. First, for texts that are reused (situation, harm, measure, requirement, verification) the user
+/// is offered a very similar existing wording (`pick_similar`). A hazardous situation must not be empty or a
+/// duplicate. Then the value is written (empty = NULL) to the right table and the table is reloaded.
 fn save_cell(ctx: &Ctx, gid: &'static str, id: i64, skey: String, key: &'static str, value: String) {
     // similar-entry prompt (no borrow held across the dialog)
     let value = match (gid, key) {
@@ -701,6 +781,7 @@ fn save_cell(ctx: &Ctx, gid: &'static str, id: i64, skey: String, key: &'static 
     }
 }
 
+/// Turns a table id received from the UI (a SharedString) into the matching `&'static str` ("" if unknown).
 pub fn gid_static(g: &str) -> &'static str {
     match g {
         "hazards" => "hazards", "controls" => "controls", "flat" => "flat", "checks" => "checks", "rc" => "rc", "hc" => "hc", "actions" => "actions",
@@ -710,10 +791,12 @@ pub fn gid_static(g: &str) -> &'static str {
     }
 }
 
+/// Connects the callbacks of the generic table component (Bridge global in app.slint) to the code above.
 pub fn wire_grids(ctx: &Ctx, ui: &AppWindow) {
     let b = ui.global::<Bridge>();
     {
         let c = ctx.clone();
+        // Single click: DEL button -> delete that row (after the borrow is released); otherwise select (Ctrl = add/remove) and set the cursor.
         b.on_grid_click(move |gid, ri, x, ctrl| {
             let gid = gid_static(&gid);
             let action = {
@@ -756,6 +839,7 @@ pub fn wire_grids(ctx: &Ctx, ui: &AppWindow) {
     }
     {
         let c = ctx.clone();
+        // Double-click: flat view / checks -> jump to the line or hazard; editable cell -> start editing.
         b.on_grid_dbl(move |gid, ri, x| {
             let gid = gid_static(&gid);
             let mut a = c.borrow_mut();
@@ -800,6 +884,7 @@ pub fn wire_grids(ctx: &Ctx, ui: &AppWindow) {
     }
     {
         let c = ctx.clone();
+        // Typing in a text editor: up to 12 existing values that contain the typed text are offered as suggestions.
         b.on_grid_edited(move |gid, t| {
             let gid = gid_static(&gid);
             let mut a = c.borrow_mut();
@@ -816,6 +901,7 @@ pub fn wire_grids(ctx: &Ctx, ui: &AppWindow) {
     }
     {
         let c = ctx.clone();
+        // Esc: leave edit mode without saving.
         b.on_grid_cancel(move |gid| {
             let gid = gid_static(&gid);
             let mut a = c.borrow_mut();
@@ -828,6 +914,7 @@ pub fn wire_grids(ctx: &Ctx, ui: &AppWindow) {
     }
     {
         let c = ctx.clone();
+        // Enter / leaving the field: save the value if it changed (outer spaces removed).
         b.on_grid_commit(move |gid, value| {
             let gid = gid_static(&gid);
             let job = {
@@ -850,6 +937,7 @@ pub fn wire_grids(ctx: &Ctx, ui: &AppWindow) {
     }
     {
         let c = ctx.clone();
+        // Header click on a sortable table: ascending -> descending -> unsorted.
         b.on_grid_header(move |gid, col| {
             let gid = gid_static(&gid);
             let mut a = c.borrow_mut();
@@ -864,6 +952,7 @@ pub fn wire_grids(ctx: &Ctx, ui: &AppWindow) {
     }
     {
         let c = ctx.clone();
+        // Filter box above a table: show only rows that contain the text.
         ui.global::<S>().on_filter(move |gid, t| {
             let gid = gid_static(&gid);
             let mut a = c.borrow_mut();
@@ -874,5 +963,6 @@ pub fn wire_grids(ctx: &Ctx, ui: &AppWindow) {
             a.push_grid(gid);
         });
     }
+    // (Keeps the `info` import in use.)
     let _ = info;
 }

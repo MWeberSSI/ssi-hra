@@ -1,6 +1,6 @@
 # SSI HRA - instructions for Claude
 
-Updated 2026-12-05 11:30 (UTC+7)
+Updated 2026-12-08 16:30 (UTC+7)
 
 Claude (Claude Code in VS Code, or Claude in the Claude app) is the AI assistant used in this workspace.
 
@@ -71,6 +71,15 @@ The folders `..\hra-rs_backup_*` and `..\hra-rs_retired_20261203` are old copies
 - Changes on the owner's PCs: small separate steps, back up first.
 - Accounts / log-ins created for this project use the user name `mweber`.
 
-## Open questions
-- Is `git.postCommitCommand` (auto-push, mentioned in README) set in `ssi-hra.code-workspace`? It is not in `.vscode/settings.json`.
-- Is `/SSI HRA/` in `.gitignore` a local install or test folder?
+## Source comments
+- Every Rust file starts with a `//!` module description (purpose, how it works, update date). Items have `///` docs;
+  inside function bodies use plain `//` (a `///` there gives an "unused doc comment" warning).
+- In `//!` module docs write item names as plain `code`, not as [`links`] - `lib.rs` adds a `///` line to each `pub mod`,
+  and rustdoc then resolves module-doc links from the crate root (warnings). Check with `cargo doc --no-deps --lib`.
+- Keep comments in step with code changes; explain for a beginner (what and why, not only how).
+
+## Answered questions
+- `git.postCommitCommand` = `push` is set in `ssi-hra.code-workspace` (not in `.vscode/settings.json`): commits made in
+  VS Code are pushed automatically when the workspace file is opened.
+- `/SSI HRA/` in `.gitignore` is the per-user config folder (`config_rs.json`, `dictionary.txt`). The app writes it under
+  `%APPDATA%`, but falls back to the current folder when APPDATA is not set (e.g. tests on Linux) - hence the ignore entry.
