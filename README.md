@@ -1,6 +1,6 @@
 # SSI HRA – Hazard & Risk Analysis for Medical Devices
 
-*Updated 2026-12-03 12:15 (UTC+7) · Version 2.4.0*
+*Updated 2026-12-08 19:30 (UTC+7) · Version 2.4.0*
 
 **SSI HRA** is a free Windows desktop application for the **hazard and risk analysis (HRA)** of medical devices according to
 **ISO 14971:2019** and **ISO/TR 24971:2020** – including the EU MDR "as far as possible" (AFAP) interpretation. It replaces large Excel
@@ -96,6 +96,7 @@ The command-line tool `hra-cli` converts and reports without the user interface:
 | `ssi-hra.code-workspace`, `.vscode/` | VS Code workspace, tasks, debug configurations |
 | `CLAUDE.md` | project instructions for Claude (AI assistant of this workspace) |
 | `docs/src/` | sources of the user guide and quick reference (Python / reportlab), screenshots |
+| `docs/SOFTWARE_DESCRIPTION.md` | software description for developers: architecture, call structure, data model, dependencies, maintenance guide |
 
 ## Disclaimer
 
